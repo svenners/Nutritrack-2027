@@ -11,7 +11,10 @@ import androidx.navigation3.ui.NavDisplay
 import com.nutritrack.app.ui.main.MainScreen
 
 @Composable
-fun MainNavigation() {
+fun MainNavigation(
+  initialAction: String? = null,
+  onActionConsumed: () -> Unit = {}
+) {
   val backStack = rememberNavBackStack(Main)
 
   NavDisplay(
@@ -20,7 +23,11 @@ fun MainNavigation() {
     entryProvider =
       entryProvider {
         entry<Main> {
-          MainScreen(onItemClick = { navKey -> backStack.add(navKey) })
+          MainScreen(
+            onItemClick = { navKey -> backStack.add(navKey) },
+            initialAction = initialAction,
+            onActionConsumed = onActionConsumed
+          )
         }
       },
   )

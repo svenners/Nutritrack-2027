@@ -11,13 +11,14 @@ android {
     applicationId = "com.nutritrack.app"
     minSdk = 26
     targetSdk = 36
-    versionCode = 1
-    versionName = "2.10.4-rc"
+    versionCode = 2
+    versionName = "3.0.0"
   }
 
   buildTypes {
     release {
-      isMinifyEnabled = false
+      isMinifyEnabled = true
+      isShrinkResources = true
       proguardFiles(getDefaultProguardFile("proguard-android-optimize.txt"), "proguard-rules.pro")
     }
   }
@@ -50,6 +51,7 @@ dependencies {
 
   // Core Android dependencies
   implementation(libs.androidx.core.ktx)
+  implementation(libs.androidx.core.splashscreen)
   implementation(libs.androidx.lifecycle.runtime.ktx)
   implementation(libs.androidx.activity.compose)
 
@@ -96,4 +98,15 @@ dependencies {
 
   // Health Connect
   implementation(libs.androidx.health.connect)
+
+  // Image Loading (Coil 3 with OkHttp network fetcher & LRU memory/disk cache)
+  implementation(libs.coil.compose)
+  implementation(libs.coil.network.okhttp)
+
+  // WorkManager for Smart Meal Reminders
+  implementation(libs.androidx.work.runtime.ktx)
+
+  // Jetpack Glance Home Screen Widgets
+  implementation(libs.androidx.glance.appwidget)
+  implementation(libs.androidx.glance.material3)
 }

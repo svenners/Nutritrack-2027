@@ -480,7 +480,7 @@ data class SyncSettings(
     val userEmail: String = "",
     val googleDriveConnected: Boolean = true,
     val googleDriveEmail: String = "",
-    val driveBackupPath: String = "Google Drive / AppData / NutriCore / backup_latest.json",
+    val driveBackupPath: String = "Google Drive / AppData / NutriTrack / backup_latest.json",
     val syncRecipesAndHistory: Boolean = true,
     val syncGroceryLists: Boolean = true,
     val lastSyncTimestamp: String = "Not synced yet",
@@ -496,8 +496,15 @@ data class SyncSettings(
     val latestWeightKg: Double = 70.0,
     val useMetricUnits: Boolean = true,
     val darkModeEnabled: Boolean = false,
+    val themeMode: String = "SYSTEM",
+    val dynamicColorEnabled: Boolean = false,
     val dailyRemindersEnabled: Boolean = true,
-    val customUsdaApiKey: String = ""
+    val customUsdaApiKey: String = "",
+    val onboardingCompleted: Boolean = false,
+    val fastingEnabled: Boolean = false,
+    val fastingStartEpochMs: Long? = null,
+    val fastingTargetHours: Int = 16,
+    val streakFreezesRemaining: Int = 2
 )
 
 @Serializable

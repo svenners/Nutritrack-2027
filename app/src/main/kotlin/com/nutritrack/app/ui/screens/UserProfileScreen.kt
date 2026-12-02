@@ -1179,6 +1179,13 @@ private fun WeightHistorySection(
                     color = MaterialTheme.colorScheme.outlineVariant
                 )
             } else {
+                val useMetric = com.nutritrack.app.ui.theme.LocalUseMetricUnits.current
+                val targetW = history.lastOrNull()?.weightKg ?: 70.0
+                com.nutritrack.app.ui.components.SmoothBezierWeightChart(
+                    history = history,
+                    targetWeightKg = targetW
+                )
+
                 history.forEachIndexed { index, entry ->
                     val prevEntry = history.getOrNull(index + 1)
                     val diff = prevEntry?.let { entry.weightKg - it.weightKg }
@@ -1213,17 +1220,16 @@ private fun WeightHistorySection(
                                 horizontalArrangement = Arrangement.spacedBy(6.dp)
                             ) {
                                 diff?.let { d ->
-                                    val formattedDiff = if (d > 0) "+${((d * 10).roundToInt() / 10.0)}" else "${((d * 10).roundToInt() / 10.0)}"
                                     Text(
-                                        text = "$formattedDiff kg",
+                                        text = com.nutritrack.app.ui.theme.UnitFormatter.formatWeightDelta(d, useMetric),
                                         fontSize = 11.sp,
                                         fontWeight = FontWeight.Bold,
-                                        color = if (d <= 0) PrimaryFixedMint else SecondaryAmber
+                                        color = if (d <= 0) MaterialTheme.colorScheme.primary else SecondaryAmber
                                     )
                                 }
 
                                 Text(
-                                    text = "${entry.weightKg} kg",
+                                    text = com.nutritrack.app.ui.theme.UnitFormatter.formatWeight(entry.weightKg, useMetric),
                                     fontSize = 15.sp,
                                     fontWeight = FontWeight.Bold,
                                     color = MaterialTheme.colorScheme.onSurface

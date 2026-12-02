@@ -1,12 +1,33 @@
 package com.nutritrack.app.ui.screens
 
 import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.core.Spring
+import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.spring
 import androidx.compose.animation.expandVertically
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.animation.shrinkVertically
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.Canvas
+import androidx.compose.material3.SwipeToDismissBox
+import androidx.compose.material3.SwipeToDismissBoxValue
+import androidx.compose.material3.rememberSwipeToDismissBoxState
+import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.hapticfeedback.HapticFeedbackType
+import androidx.compose.ui.platform.LocalHapticFeedback
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
+import com.nutritrack.app.data.WeightLogEntry
+import com.nutritrack.app.ui.components.AdaptiveTdeeCoachCard
+import com.nutritrack.app.ui.components.AnimatedCounterText
+import com.nutritrack.app.ui.components.CelebrationConfettiOverlay
+import com.nutritrack.app.ui.components.IntermittentFastingCard
+import com.nutritrack.app.ui.components.WaterWaveHydrationCard
+import com.nutritrack.app.ui.components.WeeklyRecapShareCard
+import com.nutritrack.app.ui.theme.LocalNutriColors
+import com.nutritrack.app.ui.theme.LocalUseMetricUnits
+import com.nutritrack.app.ui.theme.UnitFormatter
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.horizontalScroll
@@ -183,7 +204,17 @@ fun DiaryScreen(
     onLogWorkout: (title: String, type: ExerciseType, durationMinutes: Int, caloriesBurned: Int?, intensity: ExerciseIntensity, notes: String) -> Unit = { _, _, _, _, _, _ -> },
     onDeleteWorkout: (String) -> Unit = {},
     onToggleEatBackCalories: () -> Unit = {},
-    onSyncHealthConnect: (suspend () -> HealthConnectSyncResult)? = null
+    onSyncHealthConnect: (suspend () -> HealthConnectSyncResult)? = null,
+    waterMl: Int = 0,
+    waterByDateMl: Map<String, Int> = emptyMap(),
+    onAddWater: (Int) -> Unit = {},
+    fastingStartEpochMs: Long? = null,
+    fastingTargetHours: Int = 16,
+    onStartFast: (Int) -> Unit = {},
+    onEndFast: () -> Unit = {},
+    onChangeFastingHours: (Int) -> Unit = {},
+    weightHistory: List<WeightLogEntry> = emptyList(),
+    onRestoreMeal: (LoggedMealItem) -> Unit = {}
 ) {
     var microsExpanded by remember { mutableStateOf(true) }
     var showQuickLogDialog by remember { mutableStateOf(false) }
@@ -199,6 +230,7 @@ fun DiaryScreen(
     var showLogWorkoutDialog by remember { mutableStateOf(false) }
     var isSyncingHealthConnect by remember { mutableStateOf(false) }
     var toastMessage by remember { mutableStateOf<String?>(null) }
+    var showConfetti by remember { mutableStateOf(false) }
     val coroutineScope = rememberCoroutineScope()
 
     LaunchedEffect(toastMessage) {
@@ -216,7 +248,7 @@ fun DiaryScreen(
     val consumedCalories = mealsForDay.sumOf { it.totalCalories }
     val totalBurnedCalories = exerciseLogsForDay.sumOf { it.caloriesBurned }
     val effectiveTarget = if (goals.eatBackExerciseCalories) goals.dailyCalorieTarget + totalBurnedCalories else goals.dailyCalorieTarget
-    val remainingCalories = (effectiveTarget - consumedCalories).coerceAtLeast(0)
+    val remainingCalories = effectiveTarget - consumedCalories
     val totalProtein = mealsForDay.sumOf { it.totalProteinGrams }
     val totalCarbs = mealsForDay.sumOf { it.totalCarbsGrams }
     val totalFat = mealsForDay.sumOf { it.totalFatGrams }
@@ -270,6 +302,19 @@ fun DiaryScreen(
                 )
             }
 
+            // 2a. Interactive Water Wave Hydration Card
+            item {
+                WaterWaveHydrationCard(
+                    waterMl = waterMl,
+                    targetMl = goals.waterTargetMl,
+                    onAddWater = onAddWater,
+                    onGoalReached = {
+                        showConfetti = true
+                        toastMessage = "Hydration goal reached! Great job!"
+                    }
+                )
+            }
+
             // 2b. Expandable Key Micronutrients Drawer
             item {
                 MicronutrientsDrawerCard(
@@ -289,6 +334,34 @@ fun DiaryScreen(
                     allExerciseLogs = if (allExerciseLogs.isNotEmpty()) allExerciseLogs else exerciseLogsForDay,
                     goals = goals,
                     onSelectDate = onSelectDate
+                )
+            }
+
+            // 2c-ii. Intermittent Fasting Timer Card
+            item {
+                IntermittentFastingCard(
+                    fastingStartEpochMs = fastingStartEpochMs,
+                    targetHours = fastingTargetHours,
+                    onStartFast = onStartFast,
+                    onEndFast = onEndFast,
+                    onChangeTargetHours = onChangeFastingHours
+                )
+            }
+
+            // 2c-iii. Adaptive TDEE Coach & Weekly Shareable Recap
+            item {
+                AdaptiveTdeeCoachCard(
+                    allLoggedMeals = allLoggedMeals,
+                    weightHistory = weightHistory,
+                    goals = goals
+                )
+            }
+            item {
+                WeeklyRecapShareCard(
+                    allLoggedMeals = allLoggedMeals,
+                    waterByDateMl = waterByDateMl,
+                    weightHistory = weightHistory,
+                    goals = goals
                 )
             }
 
@@ -426,6 +499,11 @@ fun DiaryScreen(
                 }
             }
         }
+
+        CelebrationConfettiOverlay(
+            visible = showConfetti,
+            onFinished = { showConfetti = false }
+        )
     }
 
     if (showQuickLogDialog) {
@@ -1522,18 +1600,43 @@ private fun HeroCalorieAndMacroCard(
     onToggleEatBackBurned: () -> Unit = {}
 ) {
     val effectiveTarget = if (eatBackBurned) targetCalories + burnedCalories else targetCalories
-    val calFraction = (consumedCalories.toFloat() / effectiveTarget.coerceAtLeast(1)).coerceIn(0f, 1f)
+    val rawCalFraction = consumedCalories.toFloat() / effectiveTarget.coerceAtLeast(1)
+    val calFraction = rawCalFraction.coerceIn(0f, 1f)
+    val overflowFraction = (rawCalFraction - 1f).coerceIn(0f, 1f)
     val proFraction = (proteinG.toFloat() / proteinTargetG.coerceAtLeast(1)).coerceIn(0f, 1f)
     val carbFraction = (carbsG.toFloat() / carbsTargetG.coerceAtLeast(1)).coerceIn(0f, 1f)
     val fatFraction = (fatG.toFloat() / fatTargetG.coerceAtLeast(1)).coerceIn(0f, 1f)
 
+    val animCal by animateFloatAsState(
+        targetValue = calFraction,
+        animationSpec = spring(dampingRatio = 0.75f, stiffness = Spring.StiffnessLow),
+        label = "ring_cal"
+    )
+    val animOverflow by animateFloatAsState(
+        targetValue = overflowFraction,
+        animationSpec = spring(dampingRatio = 0.75f, stiffness = Spring.StiffnessLow),
+        label = "ring_overflow"
+    )
+    val animPro by animateFloatAsState(
+        targetValue = proFraction,
+        animationSpec = spring(dampingRatio = 0.78f, stiffness = Spring.StiffnessLow),
+        label = "ring_pro"
+    )
+    val animCarb by animateFloatAsState(
+        targetValue = carbFraction,
+        animationSpec = spring(dampingRatio = 0.8f, stiffness = Spring.StiffnessLow),
+        label = "ring_carb"
+    )
+
+    val nutriColors = LocalNutriColors.current
     val primaryColor = MaterialTheme.colorScheme.primary
     val trackHigh = MaterialTheme.colorScheme.surfaceContainerHigh
     val trackMid = MaterialTheme.colorScheme.surfaceContainer
     val trackLow = MaterialTheme.colorScheme.surfaceContainerLow
+    val isOverBudget = remainingCalories < 0
 
     Card(
-        shape = RoundedCornerShape(16.dp),
+        shape = RoundedCornerShape(18.dp),
         colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceContainerLowest),
         elevation = CardDefaults.cardElevation(defaultElevation = 1.dp)
     ) {
@@ -1548,11 +1651,14 @@ private fun HeroCalorieAndMacroCard(
                     .fillMaxWidth()
                     .clip(RoundedCornerShape(12.dp))
                     .clickable { onSelectNutrient(NutrientType.CALORIES) }
+                    .semantics {
+                        contentDescription = "$consumedCalories of $effectiveTarget calories consumed, ${(calFraction * 100).roundToInt()} percent"
+                    }
                     .padding(vertical = 4.dp),
                 verticalAlignment = Alignment.CenterVertically,
                 horizontalArrangement = Arrangement.spacedBy(16.dp)
             ) {
-                // Triple Multi-Ring Dial (Calories, Protein, Carbs)
+                // Triple Multi-Ring Dial (Calories, Protein, Carbs) with Spring Physics & Sweep Gradient
                 Box(
                     modifier = Modifier
                         .size(148.dp)
@@ -1560,12 +1666,12 @@ private fun HeroCalorieAndMacroCard(
                     contentAlignment = Alignment.Center
                 ) {
                     Canvas(modifier = Modifier.fillMaxSize()) {
-                        val strokeOuter = 7.5.dp.toPx()
+                        val strokeOuter = 8.dp.toPx()
                         val strokeMid = 5.5.dp.toPx()
                         val strokeInner = 4.2.dp.toPx()
-                        val ringGap = 2.dp.toPx()
+                        val ringGap = 2.5.dp.toPx()
 
-                        // Outer ring (Calories) - Inset by half stroke width so it never clips on Canvas edges
+                        // Outer ring (Calories)
                         val insetOuter = strokeOuter / 2f
                         val outerDiameter = size.width - strokeOuter
                         val outerSize = androidx.compose.ui.geometry.Size(outerDiameter, outerDiameter)
@@ -1580,11 +1686,28 @@ private fun HeroCalorieAndMacroCard(
                             size = outerSize,
                             style = Stroke(width = strokeOuter, cap = StrokeCap.Round)
                         )
-                        if (calFraction > 0f) {
+                        if (animCal > 0f) {
                             drawArc(
-                                color = primaryColor,
+                                brush = Brush.sweepGradient(
+                                    colors = listOf(
+                                        nutriColors.calorieRingStart,
+                                        nutriColors.calorieRingEnd,
+                                        nutriColors.calorieRingStart
+                                    )
+                                ),
                                 startAngle = -90f,
-                                sweepAngle = 360f * calFraction,
+                                sweepAngle = 360f * animCal,
+                                useCenter = false,
+                                topLeft = outerTopLeft,
+                                size = outerSize,
+                                style = Stroke(width = strokeOuter, cap = StrokeCap.Round)
+                            )
+                        }
+                        if (animOverflow > 0f) {
+                            drawArc(
+                                color = nutriColors.overflowAccent,
+                                startAngle = -90f,
+                                sweepAngle = 360f * animOverflow,
                                 useCenter = false,
                                 topLeft = outerTopLeft,
                                 size = outerSize,
@@ -1607,11 +1730,11 @@ private fun HeroCalorieAndMacroCard(
                             size = midSize,
                             style = Stroke(width = strokeMid, cap = StrokeCap.Round)
                         )
-                        if (proFraction > 0f) {
+                        if (animPro > 0f) {
                             drawArc(
                                 color = SecondaryContainerOrange,
                                 startAngle = -90f,
-                                sweepAngle = 360f * proFraction,
+                                sweepAngle = 360f * animPro,
                                 useCenter = false,
                                 topLeft = midTopLeft,
                                 size = midSize,
@@ -1634,11 +1757,11 @@ private fun HeroCalorieAndMacroCard(
                             size = innerSize,
                             style = Stroke(width = strokeInner, cap = StrokeCap.Round)
                         )
-                        if (carbFraction > 0f) {
+                        if (animCarb > 0f) {
                             drawArc(
                                 color = TertiaryContainerBlue,
                                 startAngle = -90f,
-                                sweepAngle = 360f * carbFraction,
+                                sweepAngle = 360f * animCarb,
                                 useCenter = false,
                                 topLeft = innerTopLeft,
                                 size = innerSize,
@@ -1653,18 +1776,17 @@ private fun HeroCalorieAndMacroCard(
                         modifier = Modifier.padding(horizontal = 6.dp)
                     ) {
                         Text(
-                            text = "Remaining",
+                            text = if (isOverBudget) "Over by" else "Remaining",
                             fontSize = 8.5.sp,
                             fontWeight = FontWeight.Bold,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                            color = if (isOverBudget) nutriColors.overflowAccent else MaterialTheme.colorScheme.onSurfaceVariant
                         )
-                        val formattedRemaining = numberFormat.format(remainingCalories)
-                        Text(
-                            text = formattedRemaining,
-                            fontSize = if (formattedRemaining.length > 5) 19.sp else if (formattedRemaining.length > 4) 21.sp else 23.sp,
+                        val displayVal = kotlin.math.abs(remainingCalories)
+                        AnimatedCounterText(
+                            count = displayVal,
+                            fontSize = if (displayVal >= 10000) 18.sp else if (displayVal >= 1000) 21.sp else 23.sp,
                             fontWeight = FontWeight.ExtraBold,
-                            color = if (remainingCalories < 0) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.onSurface,
-                            lineHeight = 25.sp
+                            color = if (isOverBudget) nutriColors.overflowAccent else MaterialTheme.colorScheme.onSurface
                         )
                         Text(
                             text = "kcal",
@@ -1697,12 +1819,12 @@ private fun HeroCalorieAndMacroCard(
                         )
                     }
                     LinearProgressIndicator(
-                        progress = { calFraction },
+                        progress = { animCal },
                         modifier = Modifier
                             .fillMaxWidth()
                             .height(6.dp)
                             .clip(CircleShape),
-                        color = MaterialTheme.colorScheme.primary,
+                        color = if (isOverBudget) nutriColors.overflowAccent else primaryColor,
                         trackColor = MaterialTheme.colorScheme.surfaceContainerHigh
                     )
                     Row(

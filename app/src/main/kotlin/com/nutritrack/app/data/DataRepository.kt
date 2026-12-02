@@ -2,11 +2,15 @@ package com.nutritrack.app.data
 
 import android.content.Context
 import com.nutritrack.app.health.HealthConnectManager
+import com.nutritrack.app.reminders.MealReminderScheduler
 import com.nutritrack.app.sync.DriveSyncResult
 import com.nutritrack.app.sync.GoogleDriveSyncManager
+import com.nutritrack.app.widget.NutriTrackWidgetUpdater
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
@@ -41,15 +45,17 @@ interface DataRepository {
 }
 
 class DefaultDataRepository : DataRepository {
-    override val data: Flow<List<String>> = flow { emit(listOf("NutriCore")) }
+    override val data: Flow<List<String>> = flow { emit(listOf("NutriTrack")) }
 }
 
 class NutriTrackRepository(private val appContext: Context? = null) {
 
     private val repoScope = CoroutineScope(Dispatchers.IO + SupervisorJob())
+    private var persistDiskJob: Job? = null
+    private var remoteDriveSyncJob: Job? = null
 
     private val json = Json {
-        prettyPrint = true
+        prettyPrint = false
         ignoreUnknownKeys = true
         encodeDefaults = true
     }
@@ -569,18 +575,82 @@ class NutriTrackRepository(private val appContext: Context? = null) {
     }
 
     fun addRecipeIngredientsToShoppingList(recipe: Recipe, batchMultiplier: Double = 1.0) {
-        val newItems = recipe.ingredients.map { ing ->
-            val scaledGrams = (ing.amountGrams * batchMultiplier).roundToInt()
-            ShoppingItem(
-                id = "shop_${System.currentTimeMillis()}_${ing.id}_${(10..99).random()}",
-                name = ing.foodItem.name,
-                quantityLabel = "${scaledGrams}g",
-                category = ing.foodItem.category,
-                isChecked = false,
-                fromRecipeName = recipe.name
+        val gramRegex = Regex("""^(\d+(?:\.\d+)?)\s*g$""", RegexOption.IGNORE_CASE)
+        _shoppingList.update { existing ->
+            val mutable = existing.toMutableList()
+            val toPrepend = mutableListOf<ShoppingItem>()
+
+            recipe.ingredients.forEach { ing ->
+                val scaledGrams = (ing.amountGrams * batchMultiplier).roundToInt()
+                val existingIdx = mutable.indexOfFirst {
+                    !it.isChecked && it.name.equals(ing.foodItem.name, ignoreCase = true)
+                }
+                if (existingIdx >= 0) {
+                    val prev = mutable[existingIdx]
+                    val prevGrams = gramRegex.find(prev.quantityLabel.trim())?.groupValues?.get(1)?.toDoubleOrNull()
+                    if (prevGrams != null) {
+                        val mergedGrams = (prevGrams + scaledGrams).roundToInt()
+                        mutable[existingIdx] = prev.copy(quantityLabel = "${mergedGrams}g")
+                    } else {
+                        toPrepend.add(
+                            ShoppingItem(
+                                id = "shop_${System.currentTimeMillis()}_${ing.id}_${(10..99).random()}",
+                                name = ing.foodItem.name,
+                                quantityLabel = "${scaledGrams}g",
+                                category = ing.foodItem.category,
+                                isChecked = false,
+                                fromRecipeName = recipe.name
+                            )
+                        )
+                    }
+                } else {
+                    toPrepend.add(
+                        ShoppingItem(
+                            id = "shop_${System.currentTimeMillis()}_${ing.id}_${(10..99).random()}",
+                            name = ing.foodItem.name,
+                            quantityLabel = "${scaledGrams}g",
+                            category = ing.foodItem.category,
+                            isChecked = false,
+                            fromRecipeName = recipe.name
+                        )
+                    )
+                }
+            }
+            toPrepend + mutable
+        }
+        persistToLocalDisk()
+    }
+
+    fun restoreLoggedMeal(item: LoggedMealItem) {
+        _loggedMeals.update { list ->
+            if (list.any { it.id == item.id }) list else list + item
+        }
+        persistToLocalDisk()
+    }
+
+    fun startFast(targetHours: Int = _syncSettings.value.fastingTargetHours) {
+        _syncSettings.update {
+            it.copy(
+                fastingEnabled = true,
+                fastingStartEpochMs = System.currentTimeMillis(),
+                fastingTargetHours = targetHours.coerceIn(12, 36)
             )
         }
-        _shoppingList.update { existing -> newItems + existing }
+        persistToLocalDisk()
+    }
+
+    fun endFast() {
+        _syncSettings.update { it.copy(fastingStartEpochMs = null) }
+        persistToLocalDisk()
+    }
+
+    fun setFastingTargetHours(hours: Int) {
+        _syncSettings.update { it.copy(fastingTargetHours = hours.coerceIn(12, 36)) }
+        persistToLocalDisk()
+    }
+
+    fun completeOnboarding() {
+        _syncSettings.update { it.copy(onboardingCompleted = true) }
         persistToLocalDisk()
     }
 
@@ -1037,8 +1107,9 @@ class NutriTrackRepository(private val appContext: Context? = null) {
     }
 
     fun updateSyncSettings(transform: (SyncSettings) -> SyncSettings) {
-        val previousWeight = _syncSettings.value.latestWeightKg
-        val updatedSettings = transform(_syncSettings.value)
+        val previous = _syncSettings.value
+        val previousWeight = previous.latestWeightKg
+        val updatedSettings = transform(previous)
         _syncSettings.value = updatedSettings
         PublicFoodDataSource.customApiKey = updatedSettings.customUsdaApiKey.ifBlank { null }
         if (updatedSettings.latestWeightKg != previousWeight) {
@@ -1051,6 +1122,13 @@ class NutriTrackRepository(private val appContext: Context? = null) {
                 email = updatedSettings.userEmail
             )
         }
+        if (appContext != null && updatedSettings.dailyRemindersEnabled != previous.dailyRemindersEnabled) {
+            if (updatedSettings.dailyRemindersEnabled) {
+                MealReminderScheduler.scheduleDailyReminders(appContext)
+            } else {
+                MealReminderScheduler.cancelDailyReminders(appContext)
+            }
+        }
         persistToLocalDisk()
     }
 
@@ -1061,12 +1139,18 @@ class NutriTrackRepository(private val appContext: Context? = null) {
         return clearedMb
     }
 
-    fun exportBackupJson(): String {
+    fun exportBackupJson(includeSecrets: Boolean = true): String {
         val nowIso = SimpleDateFormat("yyyy-MM-dd'T'HH:mm:ss'Z'", Locale.US).format(Date())
+        val safeSyncSettings = if (includeSecrets) {
+            _syncSettings.value
+        } else {
+            _syncSettings.value.copy(customUsdaApiKey = "")
+        }
         val payload = NutriTrackBackupPayload(
+            version = "3.0.0",
             exportedAtIso = nowIso,
             goals = _goals.value,
-            syncSettings = _syncSettings.value,
+            syncSettings = safeSyncSettings,
             userProfile = _userProfile.value,
             loggedMeals = _loggedMeals.value,
             waterIntakeByDateMl = _waterByDateMl.value,
@@ -1083,7 +1167,23 @@ class NutriTrackRepository(private val appContext: Context? = null) {
         return try {
             val payload = json.decodeFromString<NutriTrackBackupPayload>(rawJson)
             _goals.value = payload.goals
+
+            // Seamless migration from v2.x backups (NutriCore -> NutriTrack, darkMode -> themeMode, existing users -> skip onboarding)
+            val hasExistingHistory = payload.loggedMeals.isNotEmpty() ||
+                payload.userProfile.weightHistory.isNotEmpty() ||
+                payload.userProfile.name.isNotBlank() ||
+                payload.userProfile.email.isNotBlank()
+            val migratedThemeMode = if (payload.syncSettings.themeMode == "SYSTEM" && payload.syncSettings.darkModeEnabled) {
+                "DARK"
+            } else {
+                payload.syncSettings.themeMode
+            }
+            val migratedBackupPath = payload.syncSettings.driveBackupPath.replace("NutriCore", "NutriTrack")
+
             _syncSettings.value = payload.syncSettings.copy(
+                driveBackupPath = migratedBackupPath,
+                themeMode = migratedThemeMode,
+                onboardingCompleted = payload.syncSettings.onboardingCompleted || hasExistingHistory,
                 lastSyncTimestamp = "Restored just now"
             )
             PublicFoodDataSource.customApiKey = payload.syncSettings.customUsdaApiKey.ifBlank { null }
@@ -1271,38 +1371,53 @@ class NutriTrackRepository(private val appContext: Context? = null) {
 
     fun backupToPublicDownloadsNow(): Boolean {
         val ctx = appContext ?: return false
-        val payload = exportBackupJson()
+        val payload = exportBackupJson(includeSecrets = false)
         return PersistentBackupManager.savePublicBackup(ctx, payload)
+    }
+
+    private fun writeFileAtomically(target: File, content: String) {
+        val tempFile = File(target.parentFile, "${target.name}.tmp")
+        tempFile.writeText(content)
+        if (!tempFile.renameTo(target)) {
+            target.writeText(content)
+            tempFile.delete()
+        }
     }
 
     private fun persistToLocalDisk() {
         val ctx = appContext ?: return
-        try {
-            val payload = exportBackupJson()
-            val file = File(ctx.filesDir, "nutritrack_state.json")
-            file.writeText(payload)
 
-            // Auto-mirror backup to public Downloads/NutriTrack so it survives app reinstalls and device updates
-            repoScope.launch(Dispatchers.IO) {
-                try {
-                    PersistentBackupManager.savePublicBackup(ctx, payload)
-                } catch (_: Exception) {}
+        persistDiskJob?.cancel()
+        persistDiskJob = repoScope.launch(Dispatchers.IO) {
+            delay(250)
+            try {
+                val payload = exportBackupJson(includeSecrets = true)
+                val file = File(ctx.filesDir, "nutritrack_state.json")
+                writeFileAtomically(file, payload)
+
+                if (_syncSettings.value.googleDriveConnected) {
+                    val driveDir = File(ctx.filesDir, "google_drive_appdata").apply { mkdirs() }
+                    writeFileAtomically(File(driveDir, "backup_latest.json"), payload)
+                }
+
+                // Refresh Home Screen Glance widgets with latest calories, macros, and hydration
+                NutriTrackWidgetUpdater.updateAllWidgets(ctx)
+            } catch (_: Exception) {
             }
+        }
 
-            if (_syncSettings.value.googleDriveConnected) {
-                val driveDir = File(ctx.filesDir, "google_drive_appdata").apply { mkdirs() }
-                File(driveDir, "backup_latest.json").writeText(payload)
-
-                val email = _syncSettings.value.googleDriveEmail
-                if (email.isNotBlank()) {
-                    repoScope.launch {
-                        try {
-                            GoogleDriveSyncManager.uploadBackup(ctx, email, payload)
-                        } catch (_: Exception) {}
-                    }
+        if (_syncSettings.value.googleDriveConnected) {
+            val email = _syncSettings.value.googleDriveEmail
+            if (email.isNotBlank()) {
+                remoteDriveSyncJob?.cancel()
+                remoteDriveSyncJob = repoScope.launch(Dispatchers.IO) {
+                    delay(6000)
+                    try {
+                        val payload = exportBackupJson(includeSecrets = true)
+                        GoogleDriveSyncManager.uploadBackup(ctx, email, payload)
+                    } catch (_: Exception) {}
                 }
             }
-        } catch (_: Exception) {
         }
     }
 

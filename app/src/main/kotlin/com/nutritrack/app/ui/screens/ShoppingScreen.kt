@@ -1,5 +1,7 @@
 package com.nutritrack.app.ui.screens
 
+import androidx.compose.foundation.background
+
 import android.content.Context
 import android.content.Intent
 import androidx.compose.foundation.clickable
@@ -476,41 +478,87 @@ private fun ShoppingItemCard(
     onEdit: () -> Unit,
     onRemove: () -> Unit
 ) {
-    Card(
-        modifier = Modifier
-            .fillMaxWidth()
-            .clickable(onClick = onToggle),
-        shape = RoundedCornerShape(14.dp),
-        colors = CardDefaults.cardColors(
-            containerColor = if (item.isChecked) {
-                MaterialTheme.colorScheme.surfaceContainerLow.copy(alpha = 0.7f)
-            } else {
-                MaterialTheme.colorScheme.surfaceContainerLowest
+    val haptic = androidx.compose.ui.platform.LocalHapticFeedback.current
+    val dismissState = androidx.compose.material3.rememberSwipeToDismissBoxState(
+        confirmValueChange = { value ->
+            when (value) {
+                androidx.compose.material3.SwipeToDismissBoxValue.EndToStart -> {
+                    haptic.performHapticFeedback(androidx.compose.ui.hapticfeedback.HapticFeedbackType.LongPress)
+                    onRemove()
+                    true
+                }
+                androidx.compose.material3.SwipeToDismissBoxValue.StartToEnd -> {
+                    haptic.performHapticFeedback(androidx.compose.ui.hapticfeedback.HapticFeedbackType.TextHandleMove)
+                    onToggle()
+                    false
+                }
+                else -> false
             }
-        ),
-        elevation = CardDefaults.cardElevation(defaultElevation = if (item.isChecked) 0.dp else 1.dp)
+        }
+    )
+
+    androidx.compose.material3.SwipeToDismissBox(
+        state = dismissState,
+        backgroundContent = {
+            val isDeleting = dismissState.targetValue == androidx.compose.material3.SwipeToDismissBoxValue.EndToStart
+            val bgColor = if (isDeleting) MaterialTheme.colorScheme.errorContainer else MaterialTheme.colorScheme.primaryContainer
+            Box(
+                modifier = Modifier
+                    .fillMaxSize()
+                    .background(bgColor, RoundedCornerShape(14.dp))
+                    .padding(horizontal = 20.dp),
+                contentAlignment = if (isDeleting) Alignment.CenterEnd else Alignment.CenterStart
+            ) {
+                Text(
+                    text = if (isDeleting) "Delete" else if (item.isChecked) "Uncheck" else "In Cart ✓",
+                    fontSize = 12.sp,
+                    fontWeight = FontWeight.Bold,
+                    color = if (isDeleting) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.onPrimaryContainer
+                )
+            }
+        }
     ) {
-        Row(
+        Card(
             modifier = Modifier
                 .fillMaxWidth()
-                .padding(horizontal = 12.dp, vertical = 10.dp),
-            verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.SpaceBetween
+                .clickable {
+                    haptic.performHapticFeedback(androidx.compose.ui.hapticfeedback.HapticFeedbackType.TextHandleMove)
+                    onToggle()
+                },
+            shape = RoundedCornerShape(14.dp),
+            colors = CardDefaults.cardColors(
+                containerColor = if (item.isChecked) {
+                    MaterialTheme.colorScheme.surfaceContainerLow.copy(alpha = 0.7f)
+                } else {
+                    MaterialTheme.colorScheme.surfaceContainerLowest
+                }
+            ),
+            elevation = CardDefaults.cardElevation(defaultElevation = if (item.isChecked) 0.dp else 1.dp)
         ) {
             Row(
-                modifier = Modifier.weight(1f),
-                verticalAlignment = Alignment.CenterVertically
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(horizontal = 12.dp, vertical = 10.dp),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.SpaceBetween
             ) {
-                Checkbox(
-                    checked = item.isChecked,
-                    onCheckedChange = { onToggle() }
-                )
-                Spacer(modifier = Modifier.width(4.dp))
-                Column(modifier = Modifier.weight(1f)) {
-                    Text(
-                        text = item.name,
-                        fontSize = 14.sp,
-                        fontWeight = FontWeight.SemiBold,
+                Row(
+                    modifier = Modifier.weight(1f),
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Checkbox(
+                        checked = item.isChecked,
+                        onCheckedChange = {
+                            haptic.performHapticFeedback(androidx.compose.ui.hapticfeedback.HapticFeedbackType.TextHandleMove)
+                            onToggle()
+                        }
+                    )
+                    Spacer(modifier = Modifier.width(4.dp))
+                    Column(modifier = Modifier.weight(1f)) {
+                        Text(
+                            text = item.name,
+                            fontSize = 14.sp,
+                            fontWeight = FontWeight.SemiBold,
                         color = if (item.isChecked) {
                             MaterialTheme.colorScheme.onSurfaceVariant
                         } else {
@@ -582,6 +630,7 @@ private fun ShoppingItemCard(
                 }
             }
         }
+    }
     }
 }
 

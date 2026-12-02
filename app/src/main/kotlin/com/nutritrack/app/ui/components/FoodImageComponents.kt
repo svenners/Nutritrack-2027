@@ -89,11 +89,33 @@ import java.net.HttpURLConnection
 import java.net.URL
 import java.net.URLEncoder
 
-private val bitmapMemoryCache = mutableMapOf<String, ImageBitmap>()
+import android.util.LruCache
+import coil3.compose.SubcomposeAsyncImage
+import coil3.request.ImageRequest
+import coil3.request.crossfade
+
+private val base64BitmapCache = object : LruCache<String, ImageBitmap>(40) {}
+
+private fun foodCategoryEmoji(name: String): String {
+    val n = name.lowercase()
+    return when {
+        n.contains("avocado") || n.contains("salad") || n.contains("broccoli") || n.contains("spinach") || n.contains("kale") -> "🥑"
+        n.contains("apple") || n.contains("banana") || n.contains("berry") || n.contains("orange") || n.contains("fruit") -> "🍓"
+        n.contains("chicken") || n.contains("turkey") || n.contains("beef") || n.contains("steak") || n.contains("pork") -> "🍗"
+        n.contains("salmon") || n.contains("tuna") || n.contains("fish") || n.contains("shrimp") || n.contains("cod") -> "🐟"
+        n.contains("egg") || n.contains("omelet") -> "🍳"
+        n.contains("milk") || n.contains("yogurt") || n.contains("yoghurt") || n.contains("cheese") -> "🥛"
+        n.contains("oat") || n.contains("bread") || n.contains("rice") || n.contains("pasta") || n.contains("quinoa") -> "🌾"
+        n.contains("pizza") || n.contains("burger") || n.contains("fries") -> "🍔"
+        n.contains("coffee") || n.contains("latte") || n.contains("tea") || n.contains("matcha") -> "☕"
+        n.contains("protein") || n.contains("shake") || n.contains("bar") -> "💪"
+        else -> ""
+    }
+}
 
 /**
- * Downloads, decodes, and renders remote or base64 food images.
- * Gracefully falls back to initials avatar if unavailable.
+ * Downloads, decodes, and renders remote or base64 food images with Coil 3 disk/memory LRU caching,
+ * smooth crossfade transitions, and graceful category-aware emoji/initials fallback.
  */
 @Composable
 fun RemoteFoodImage(
@@ -102,72 +124,74 @@ fun RemoteFoodImage(
     modifier: Modifier = Modifier,
     shape: Shape = RoundedCornerShape(10.dp)
 ) {
-    var bitmap by remember(url) {
-        mutableStateOf(if (!url.isNullOrBlank()) bitmapMemoryCache[url] else null)
-    }
-
-    LaunchedEffect(url) {
-        if (!url.isNullOrBlank() && bitmap == null) {
-            withContext(Dispatchers.IO) {
-                try {
-                    if (url.startsWith("data:image") && url.contains("base64,")) {
-                        val base64Data = url.substringAfter("base64,")
-                        val bytes = android.util.Base64.decode(base64Data, android.util.Base64.DEFAULT)
-                        val decoded = BitmapFactory.decodeByteArray(bytes, 0, bytes.size)
-                        if (decoded != null) {
-                            val imageBmp = decoded.asImageBitmap()
-                            bitmapMemoryCache[url] = imageBmp
-                            bitmap = imageBmp
-                        }
-                    } else if (url.startsWith("http://") || url.startsWith("https://")) {
-                        val conn = (URL(url).openConnection() as HttpURLConnection).apply {
-                            connectTimeout = 4000
-                            readTimeout = 4000
-                            setRequestProperty(
-                                "User-Agent",
-                                "Mozilla/5.0 (Linux; Android 15; Pixel 9) NutriTrack/2.10"
-                            )
-                        }
-                        if (conn.responseCode == 200) {
-                            conn.inputStream.use { stream ->
-                                val decoded = BitmapFactory.decodeStream(stream)
-                                if (decoded != null) {
-                                    val imageBmp = decoded.asImageBitmap()
-                                    bitmapMemoryCache[url] = imageBmp
-                                    bitmap = imageBmp
-                                }
-                            }
-                        }
-                    }
-                } catch (_: Exception) {
-                    // Fall back to initials emblem gracefully
-                }
-            }
-        }
-    }
+    val context = LocalContext.current
 
     Surface(
         modifier = modifier,
         shape = shape,
         color = MaterialTheme.colorScheme.surfaceContainer
     ) {
-        val currentBitmap = bitmap
-        if (currentBitmap != null) {
-            Image(
-                bitmap = currentBitmap,
+        if (!url.isNullOrBlank() && url.startsWith("data:image") && url.contains("base64,")) {
+            var base64Bitmap by remember(url) { mutableStateOf(base64BitmapCache.get(url)) }
+            LaunchedEffect(url) {
+                if (base64Bitmap == null) {
+                    withContext(Dispatchers.IO) {
+                        try {
+                            val base64Data = url.substringAfter("base64,")
+                            val bytes = android.util.Base64.decode(base64Data, android.util.Base64.DEFAULT)
+                            val opts = BitmapFactory.Options().apply { inSampleSize = 2 }
+                            val decoded = BitmapFactory.decodeByteArray(bytes, 0, bytes.size, opts)
+                            if (decoded != null) {
+                                val img = decoded.asImageBitmap()
+                                base64BitmapCache.put(url, img)
+                                base64Bitmap = img
+                            }
+                        } catch (_: Exception) {}
+                    }
+                }
+            }
+            val bmp = base64Bitmap
+            if (bmp != null) {
+                Image(
+                    bitmap = bmp,
+                    contentDescription = fallbackText,
+                    modifier = Modifier.fillMaxSize(),
+                    contentScale = ContentScale.Crop
+                )
+            } else {
+                FoodFallbackAvatar(fallbackText)
+            }
+        } else if (!url.isNullOrBlank() && (url.startsWith("http://") || url.startsWith("https://"))) {
+            SubcomposeAsyncImage(
+                model = ImageRequest.Builder(context)
+                    .data(url)
+                    .crossfade(true)
+                    .build(),
                 contentDescription = fallbackText,
                 modifier = Modifier.fillMaxSize(),
-                contentScale = ContentScale.Crop
+                contentScale = ContentScale.Crop,
+                loading = { FoodFallbackAvatar(fallbackText) },
+                error = { FoodFallbackAvatar(fallbackText) }
             )
         } else {
-            Box(contentAlignment = Alignment.Center) {
-                Text(
-                    text = fallbackText.take(2).uppercase(),
-                    fontWeight = FontWeight.Bold,
-                    color = MaterialTheme.colorScheme.primary,
-                    fontSize = 14.sp
-                )
-            }
+            FoodFallbackAvatar(fallbackText)
+        }
+    }
+}
+
+@Composable
+private fun FoodFallbackAvatar(fallbackText: String) {
+    val emoji = remember(fallbackText) { foodCategoryEmoji(fallbackText) }
+    Box(contentAlignment = Alignment.Center, modifier = Modifier.fillMaxSize()) {
+        if (emoji.isNotEmpty()) {
+            Text(text = emoji, fontSize = 20.sp)
+        } else {
+            Text(
+                text = fallbackText.take(2).uppercase(),
+                fontWeight = FontWeight.Bold,
+                color = MaterialTheme.colorScheme.primary,
+                fontSize = 14.sp
+            )
         }
     }
 }

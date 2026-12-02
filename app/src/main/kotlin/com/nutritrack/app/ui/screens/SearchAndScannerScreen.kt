@@ -1702,16 +1702,23 @@ private fun FoodResultCard(
 
 @Composable
 fun MacroColoredPill(text: String, bg: Color, fg: Color) {
+    val nutriColors = com.nutritrack.app.ui.theme.LocalNutriColors.current
+    val (resolvedBg, resolvedFg) = when (bg) {
+        FatPillBg -> nutriColors.fatPillBg to nutriColors.fatPillText
+        CarbsPillBg -> nutriColors.carbsPillBg to nutriColors.carbsPillText
+        ProteinPillBg -> nutriColors.proteinPillBg to nutriColors.proteinPillText
+        else -> bg to fg
+    }
     Surface(
         shape = CircleShape,
-        color = bg
+        color = resolvedBg
     ) {
         Text(
             text = text,
             modifier = Modifier.padding(horizontal = 8.dp, vertical = 3.dp),
             fontSize = 11.sp,
             fontWeight = FontWeight.Medium,
-            color = fg
+            color = resolvedFg
         )
     }
 }

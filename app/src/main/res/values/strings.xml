@@ -1,3 +1,10 @@
 <resources>
     <string name="app_name">NutriTrack</string>
+    <string name="shortcut_scan_short">Scan Barcode</string>
+    <string name="shortcut_scan_long">Scan Food Barcode or Label</string>
+    <string name="shortcut_water_short">+250ml Water</string>
+    <string name="shortcut_water_long">Quick-Add 250ml Water</string>
+    <string name="shortcut_log_short">Quick Log</string>
+    <string name="shortcut_log_long">Search &amp; Log Meal</string>
+    <string name="widget_description">At-a-glance daily calories, macros, and hydration progress from NutriTrack.</string>
 </resources>

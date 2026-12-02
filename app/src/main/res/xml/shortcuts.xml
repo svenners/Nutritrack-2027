@@ -1,0 +1,36 @@
+<?xml version="1.0" encoding="utf-8"?>
+<shortcuts xmlns:android="http://schemas.android.com/apk/res/android">
+    <shortcut
+        android:shortcutId="scan_barcode"
+        android:enabled="true"
+        android:icon="@mipmap/ic_launcher_round"
+        android:shortcutShortLabel="@string/shortcut_scan_short"
+        android:shortcutLongLabel="@string/shortcut_scan_long">
+        <intent
+            android:action="com.nutritrack.app.ACTION_SCAN_BARCODE"
+            android:targetPackage="com.nutritrack.app"
+            android:targetClass="com.nutritrack.app.MainActivity" />
+    </shortcut>
+    <shortcut
+        android:shortcutId="quick_water"
+        android:enabled="true"
+        android:icon="@mipmap/ic_launcher_round"
+        android:shortcutShortLabel="@string/shortcut_water_short"
+        android:shortcutLongLabel="@string/shortcut_water_long">
+        <intent
+            android:action="com.nutritrack.app.ACTION_ADD_WATER"
+            android:targetPackage="com.nutritrack.app"
+            android:targetClass="com.nutritrack.app.MainActivity" />
+    </shortcut>
+    <shortcut
+        android:shortcutId="quick_log"
+        android:enabled="true"
+        android:icon="@mipmap/ic_launcher_round"
+        android:shortcutShortLabel="@string/shortcut_log_short"
+        android:shortcutLongLabel="@string/shortcut_log_long">
+        <intent
+            android:action="com.nutritrack.app.ACTION_QUICK_LOG"
+            android:targetPackage="com.nutritrack.app"
+            android:targetClass="com.nutritrack.app.MainActivity" />
+    </shortcut>
+</shortcuts>

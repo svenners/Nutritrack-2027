@@ -538,7 +538,23 @@ fun SettingsAndSyncScreen(
                             onUpdateSyncSettings { it.copy(useMetricUnits = !it.useMetricUnits) }
                         },
                         onToggleDarkMode = { enabled ->
-                            onUpdateSyncSettings { it.copy(darkModeEnabled = enabled) }
+                            onUpdateSyncSettings {
+                                it.copy(
+                                    darkModeEnabled = enabled,
+                                    themeMode = if (enabled) "DARK" else "LIGHT"
+                                )
+                            }
+                        },
+                        onSelectThemeMode = { mode ->
+                            onUpdateSyncSettings {
+                                it.copy(
+                                    themeMode = mode,
+                                    darkModeEnabled = mode == "DARK" || mode == "AMOLED"
+                                )
+                            }
+                        },
+                        onToggleDynamicColor = { enabled ->
+                            onUpdateSyncSettings { it.copy(dynamicColorEnabled = enabled) }
                         },
                         onToggleReminders = { enabled ->
                             onUpdateSyncSettings { it.copy(dailyRemindersEnabled = enabled) }
@@ -565,7 +581,7 @@ fun SettingsAndSyncScreen(
                                 modifier = Modifier.size(16.dp)
                             )
                             Text(
-                                text = "NutriCore builds on client-first privacy",
+                                text = "NutriTrack builds on client-first privacy",
                                 fontSize = 11.sp,
                                 fontWeight = FontWeight.SemiBold,
                                 color = MaterialTheme.colorScheme.onSurfaceVariant
@@ -1705,6 +1721,8 @@ private fun AppPreferencesSection(
     syncSettings: SyncSettings,
     onToggleUnits: () -> Unit,
     onToggleDarkMode: (Boolean) -> Unit,
+    onSelectThemeMode: (String) -> Unit = {},
+    onToggleDynamicColor: (Boolean) -> Unit = {},
     onToggleReminders: (Boolean) -> Unit
 ) {
     Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
@@ -1781,48 +1799,91 @@ private fun AppPreferencesSection(
 
                 HorizontalDivider(color = MaterialTheme.colorScheme.surfaceContainerLow)
 
-                Row(
+                Column(
                     modifier = Modifier
                         .fillMaxWidth()
                         .padding(16.dp),
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.SpaceBetween
+                    verticalArrangement = Arrangement.spacedBy(10.dp)
                 ) {
                     Row(
+                        modifier = Modifier.fillMaxWidth(),
                         verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(12.dp)
+                        horizontalArrangement = Arrangement.SpaceBetween
                     ) {
-                        Surface(
-                            modifier = Modifier.size(40.dp),
-                            shape = RoundedCornerShape(10.dp),
-                            color = MaterialTheme.colorScheme.surfaceContainer
+                        Row(
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(12.dp)
                         ) {
-                            Box(contentAlignment = Alignment.Center) {
-                                Icon(
-                                    imageVector = Icons.Default.DarkMode,
-                                    contentDescription = null,
-                                    tint = MaterialTheme.colorScheme.onSurfaceVariant
+                            Surface(
+                                modifier = Modifier.size(40.dp),
+                                shape = RoundedCornerShape(10.dp),
+                                color = MaterialTheme.colorScheme.surfaceContainer
+                            ) {
+                                Box(contentAlignment = Alignment.Center) {
+                                    Icon(
+                                        imageVector = Icons.Default.DarkMode,
+                                        contentDescription = null,
+                                        tint = MaterialTheme.colorScheme.onSurfaceVariant
+                                    )
+                                }
+                            }
+                            Column {
+                                Text(
+                                    text = "Appearance & Theme",
+                                    fontSize = 14.sp,
+                                    fontWeight = FontWeight.SemiBold,
+                                    color = MaterialTheme.colorScheme.onSurface
+                                )
+                                Text(
+                                    text = "Mode: ${syncSettings.themeMode.lowercase().replaceFirstChar { it.uppercase() }}",
+                                    fontSize = 12.sp,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant
                                 )
                             }
                         }
-                        Column {
-                            Text(
-                                text = "Dark Appearance",
-                                fontSize = 14.sp,
-                                fontWeight = FontWeight.SemiBold,
-                                color = MaterialTheme.colorScheme.onSurface
-                            )
-                            Text(
-                                text = "Match system brightness theme",
-                                fontSize = 12.sp,
-                                color = MaterialTheme.colorScheme.onSurfaceVariant
+                        Switch(
+                            checked = syncSettings.darkModeEnabled || syncSettings.themeMode == "DARK" || syncSettings.themeMode == "AMOLED",
+                            onCheckedChange = onToggleDarkMode
+                        )
+                    }
+
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.spacedBy(6.dp)
+                    ) {
+                        listOf("SYSTEM" to "System", "LIGHT" to "Light", "DARK" to "Dark", "AMOLED" to "AMOLED").forEach { (key, label) ->
+                            val selected = syncSettings.themeMode == key
+                            FilterChip(
+                                selected = selected,
+                                onClick = { onSelectThemeMode(key) },
+                                label = { Text(label, fontSize = 11.sp) }
                             )
                         }
                     }
-                    Switch(
-                        checked = syncSettings.darkModeEnabled,
-                        onCheckedChange = onToggleDarkMode
-                    )
+
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.SpaceBetween
+                    ) {
+                        Column {
+                            Text(
+                                text = "Material You Dynamic Color",
+                                fontSize = 13.sp,
+                                fontWeight = FontWeight.Medium,
+                                color = MaterialTheme.colorScheme.onSurface
+                            )
+                            Text(
+                                text = "Adapt accent palette to your wallpaper (Android 12+)",
+                                fontSize = 11.sp,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant
+                            )
+                        }
+                        Switch(
+                            checked = syncSettings.dynamicColorEnabled,
+                            onCheckedChange = onToggleDynamicColor
+                        )
+                    }
                 }
 
                 HorizontalDivider(color = MaterialTheme.colorScheme.surfaceContainerLow)
@@ -2553,7 +2614,7 @@ private fun HealthConnectIntegrationCard(
             }
 
             Text(
-                text = "Two-way synchronization bridges NutriCore with Samsung Health, Google Fit, and connected fitness wearables.",
+                text = "Two-way synchronization bridges NutriTrack with Samsung Health, Google Fit, and connected fitness wearables.",
                 fontSize = 12.sp,
                 color = MaterialTheme.colorScheme.onSurfaceVariant
             )
@@ -2868,7 +2929,7 @@ private fun PrivacyFirstArchitectureBanner() {
                     color = MaterialTheme.colorScheme.onSurface
                 )
                 Text(
-                    text = "NutriCore respects your privacy. All your health data is stored locally and securely synced to your personal Google Drive and device Health Connect. No third-party tracking or advertising servers are used.",
+                    text = "NutriTrack respects your privacy. All your health data is stored locally and securely synced to your personal Google Drive and device Health Connect. No third-party tracking or advertising servers are used.",
                     fontSize = 12.sp,
                     color = MaterialTheme.colorScheme.onSurfaceVariant
                 )

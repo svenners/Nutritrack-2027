@@ -1,8 +1,10 @@
 package com.nutritrack.app.ui.theme
 
+import androidx.compose.runtime.Immutable
+import androidx.compose.runtime.staticCompositionLocalOf
 import androidx.compose.ui.graphics.Color
 
-// Stitch Design System Palette (NutriCore / NutriTrack Meal Planner)
+// NutriTrack Design System Palette
 val PrimaryGreen = Color(0xFF006948)
 val OnPrimaryWhite = Color(0xFFFFFFFF)
 val PrimaryContainerGreen = Color(0xFF00855D)
@@ -28,6 +30,10 @@ val OnTertiaryFixedVariant = Color(0xFF004395)
 
 val ErrorRed = Color(0xFFBA1A1A)
 val ErrorContainerLight = Color(0xFFFFDAD6)
+val ErrorDark = Color(0xFFFFB4AB)
+val OnErrorDark = Color(0xFF690005)
+val ErrorContainerDark = Color(0xFF93000A)
+val CoralOverflow = Color(0xFFFF6B5B)
 
 val SurfaceLight = Color(0xFFFAF8FF)
 val SurfaceContainerLowest = Color(0xFFFFFFFF)
@@ -43,13 +49,20 @@ val OutlineVariant = Color(0xFFBCCAC0)
 val InverseSurfaceDark = Color(0xFF283044)
 val InverseOnSurfaceLight = Color(0xFFEEF0FF)
 
-// Macro Pill Colors from Stitch Search & Diary screens
+// Macro Pill Colors (Light defaults preserved for backward compatibility)
 val FatPillBg = Color(0xFFFEE2E2)
 val FatPillText = Color(0xFFDC2626)
 val CarbsPillBg = Color(0xFFDBEAFE)
 val CarbsPillText = Color(0xFF2563EB)
 val ProteinPillBg = Color(0xFFFEF3C7)
 val ProteinPillText = Color(0xFFD97706)
+
+// Hydration & Fasting Accents
+val WaterBlue = Color(0xFF0284C7)
+val WaterSky = Color(0xFF38BDF8)
+val WaterLightBg = Color(0xFFE0F2FE)
+val FastingPurple = Color(0xFF7C3AED)
+val FastingLightBg = Color(0xFFEDE9FE)
 
 // Dark Theme equivalents
 val PrimaryDark = Color(0xFF68DBA9)
@@ -61,5 +74,69 @@ val SurfaceDark = Color(0xFF0E1422)
 val SurfaceContainerLowestDark = Color(0xFF151C2C)
 val SurfaceContainerLowDark = Color(0xFF1B2336)
 val SurfaceContainerDark = Color(0xFF212B40)
+val SurfaceContainerHighDark = Color(0xFF28334C)
+val SurfaceContainerHighestDark = Color(0xFF313E5A)
 val OnSurfaceDarkTheme = Color(0xFFEEF0FF)
 val OnSurfaceVariantDarkTheme = Color(0xFFBCCAC0)
+
+// AMOLED Pure Black Theme equivalents
+val SurfaceAmoled = Color(0xFF000000)
+val SurfaceContainerLowestAmoled = Color(0xFF0A0D12)
+val SurfaceContainerLowAmoled = Color(0xFF121720)
+val SurfaceContainerAmoled = Color(0xFF1A212E)
+val SurfaceContainerHighAmoled = Color(0xFF222B3B)
+val SurfaceContainerHighestAmoled = Color(0xFF2B364A)
+
+@Immutable
+data class NutriExtendedColors(
+    val fatPillBg: Color,
+    val fatPillText: Color,
+    val carbsPillBg: Color,
+    val carbsPillText: Color,
+    val proteinPillBg: Color,
+    val proteinPillText: Color,
+    val waterAccent: Color,
+    val waterWaveLight: Color,
+    val waterCardBg: Color,
+    val fastingAccent: Color,
+    val fastingCardBg: Color,
+    val calorieRingStart: Color,
+    val calorieRingEnd: Color,
+    val overflowAccent: Color
+)
+
+val LightNutriExtendedColors = NutriExtendedColors(
+    fatPillBg = FatPillBg,
+    fatPillText = FatPillText,
+    carbsPillBg = CarbsPillBg,
+    carbsPillText = CarbsPillText,
+    proteinPillBg = ProteinPillBg,
+    proteinPillText = ProteinPillText,
+    waterAccent = WaterBlue,
+    waterWaveLight = WaterSky,
+    waterCardBg = WaterLightBg,
+    fastingAccent = FastingPurple,
+    fastingCardBg = FastingLightBg,
+    calorieRingStart = Color(0xFF006948),
+    calorieRingEnd = Color(0xFF22C55E),
+    overflowAccent = CoralOverflow
+)
+
+val DarkNutriExtendedColors = NutriExtendedColors(
+    fatPillBg = Color(0xFF3B1920),
+    fatPillText = Color(0xFFFCA5A5),
+    carbsPillBg = Color(0xFF162844),
+    carbsPillText = Color(0xFF93C5FD),
+    proteinPillBg = Color(0xFF3A2812),
+    proteinPillText = Color(0xFFFCD34D),
+    waterAccent = Color(0xFF38BDF8),
+    waterWaveLight = Color(0xFF0284C7),
+    waterCardBg = Color(0xFF0C2233),
+    fastingAccent = Color(0xFFA78BFA),
+    fastingCardBg = Color(0xFF1E1633),
+    calorieRingStart = Color(0xFF34D399),
+    calorieRingEnd = Color(0xFF85F8C4),
+    overflowAccent = Color(0xFFFF8A7A)
+)
+
+val LocalNutriColors = staticCompositionLocalOf { LightNutriExtendedColors }

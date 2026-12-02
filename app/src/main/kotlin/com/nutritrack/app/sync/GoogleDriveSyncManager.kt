@@ -179,7 +179,7 @@ object GoogleDriveSyncManager {
                 val metadataJson = JSONObject().apply {
                     put("name", BACKUP_FILENAME)
                     put("parents", org.json.JSONArray().apply { put("appDataFolder") })
-                    put("description", "NutriCore Encrypted Health & Nutrition Backup")
+                    put("description", "NutriTrack Encrypted Health & Nutrition Backup")
                 }.toString()
 
                 conn.outputStream.use { os ->

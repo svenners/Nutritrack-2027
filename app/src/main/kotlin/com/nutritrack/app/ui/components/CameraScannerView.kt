@@ -21,6 +21,7 @@ import androidx.camera.core.Preview
 import androidx.camera.lifecycle.ProcessCameraProvider
 import androidx.camera.view.PreviewView
 import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.core.animateFloat
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -371,32 +372,94 @@ fun CameraScannerView(
                 factory = { previewView }
             )
 
-            // Scanning Reticle & Overlay Guidelines with laser aim line
+            // Animated Scanning Reticle: Corner Brackets + Sweeping Laser Scanline + Lock-On Flash
+            val laserTransition = androidx.compose.animation.core.rememberInfiniteTransition(label = "laser_scan")
+            val laserYFraction by laserTransition.animateFloat(
+                initialValue = 0.08f,
+                targetValue = 0.92f,
+                animationSpec = androidx.compose.animation.core.infiniteRepeatable(
+                    animation = androidx.compose.animation.core.tween(1600, easing = androidx.compose.animation.core.FastOutSlowInEasing),
+                    repeatMode = androidx.compose.animation.core.RepeatMode.Reverse
+                ),
+                label = "laser_y"
+            )
+            val haptic = androidx.compose.ui.platform.LocalHapticFeedback.current
+            var justLocked by remember { mutableStateOf(false) }
+            LaunchedEffect(lastScannedTimestamp) {
+                if (lastScannedTimestamp > 0L) {
+                    haptic.performHapticFeedback(androidx.compose.ui.hapticfeedback.HapticFeedbackType.LongPress)
+                    justLocked = true
+                    delay(450)
+                    justLocked = false
+                }
+            }
+
+            val reticleColor by androidx.compose.animation.animateColorAsState(
+                targetValue = when {
+                    justLocked -> Color(0xFF22C55E)
+                    mode == SearchTabMode.BARCODE -> PrimaryFixedMint
+                    else -> SecondaryFixedPeach
+                },
+                label = "reticle_color"
+            )
+
             Box(
                 modifier = Modifier
                     .fillMaxSize()
                     .padding(16.dp),
                 contentAlignment = Alignment.Center
             ) {
-                Box(
-                    modifier = Modifier
-                        .size(width = 250.dp, height = 135.dp)
-                        .border(
-                            width = 2.dp,
-                            color = if (mode == SearchTabMode.BARCODE) PrimaryFixedMint.copy(alpha = 0.9f) else SecondaryFixedPeach.copy(alpha = 0.9f),
-                            shape = RoundedCornerShape(14.dp)
-                        ),
-                    contentAlignment = Alignment.Center
+                androidx.compose.foundation.Canvas(
+                    modifier = Modifier.size(width = 256.dp, height = 140.dp)
                 ) {
-                    // Center laser guide line for barcode alignment
-                    Box(
-                        modifier = Modifier
-                            .fillMaxWidth(0.85f)
-                            .height(1.5.dp)
-                            .background(
-                                if (mode == SearchTabMode.BARCODE) PrimaryFixedMint.copy(alpha = 0.6f) else SecondaryFixedPeach.copy(alpha = 0.6f)
-                            )
+                    val cornerLen = 24.dp.toPx()
+                    val strokeW = if (justLocked) 4.dp.toPx() else 3.dp.toPx()
+                    val w = size.width
+                    val h = size.height
+
+                    // Four crisp viewfinder corner brackets
+                    val brackets = listOf(
+                        // Top-left
+                        Pair(androidx.compose.ui.geometry.Offset(0f, cornerLen), androidx.compose.ui.geometry.Offset(0f, 0f)),
+                        Pair(androidx.compose.ui.geometry.Offset(0f, 0f), androidx.compose.ui.geometry.Offset(cornerLen, 0f)),
+                        // Top-right
+                        Pair(androidx.compose.ui.geometry.Offset(w - cornerLen, 0f), androidx.compose.ui.geometry.Offset(w, 0f)),
+                        Pair(androidx.compose.ui.geometry.Offset(w, 0f), androidx.compose.ui.geometry.Offset(w, cornerLen)),
+                        // Bottom-left
+                        Pair(androidx.compose.ui.geometry.Offset(0f, h - cornerLen), androidx.compose.ui.geometry.Offset(0f, h)),
+                        Pair(androidx.compose.ui.geometry.Offset(0f, h), androidx.compose.ui.geometry.Offset(cornerLen, h)),
+                        // Bottom-right
+                        Pair(androidx.compose.ui.geometry.Offset(w - cornerLen, h), androidx.compose.ui.geometry.Offset(w, h)),
+                        Pair(androidx.compose.ui.geometry.Offset(w, h - cornerLen), androidx.compose.ui.geometry.Offset(w, h))
                     )
+                    brackets.forEach { (start, end) ->
+                        drawLine(
+                            color = reticleColor,
+                            start = start,
+                            end = end,
+                            strokeWidth = strokeW,
+                            cap = androidx.compose.ui.graphics.StrokeCap.Round
+                        )
+                    }
+
+                    // Sweeping glowing laser scanline
+                    val ly = h * laserYFraction
+                    drawLine(
+                        brush = androidx.compose.ui.graphics.Brush.horizontalGradient(
+                            colors = listOf(Color.Transparent, reticleColor.copy(alpha = 0.95f), Color.Transparent)
+                        ),
+                        start = androidx.compose.ui.geometry.Offset(12.dp.toPx(), ly),
+                        end = androidx.compose.ui.geometry.Offset(w - 12.dp.toPx(), ly),
+                        strokeWidth = 2.5.dp.toPx(),
+                        cap = androidx.compose.ui.graphics.StrokeCap.Round
+                    )
+
+                    if (justLocked) {
+                        drawRoundRect(
+                            color = Color(0xFF22C55E).copy(alpha = 0.18f),
+                            cornerRadius = androidx.compose.ui.geometry.CornerRadius(14.dp.toPx())
+                        )
+                    }
                 }
             }
 
