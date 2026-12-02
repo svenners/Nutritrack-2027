@@ -1180,3 +1180,166 @@ fun NaturalLanguageQuickLogDialog(
         }
     )
 }
+
+/**
+ * Dialog allowing users to configure which cards appear on the Diary Overview screen,
+ * with quick presets (Minimal / Balanced / Show All) and individual toggles.
+ */
+@Composable
+fun CustomizeOverviewCardsDialog(
+    config: com.nutritrack.app.data.OverviewCardsConfig,
+    onUpdateConfig: (com.nutritrack.app.data.OverviewCardsConfig) -> Unit,
+    onDismiss: () -> Unit
+) {
+    val haptic = LocalHapticFeedback.current
+    val items = listOf(
+        Triple("Calories & Macro Rings", "Daily remaining kcal, P/C/F rings & ratio donut", config.showCalorieMacroRings) to
+            { v: Boolean -> onUpdateConfig(config.copy(showCalorieMacroRings = v)) },
+        Triple("Hydration (Water Wave)", "Interactive liquid fill card & quick +250ml/+500ml", config.showHydration) to
+            { v: Boolean -> onUpdateConfig(config.copy(showHydration = v)) },
+        Triple("Key Micronutrients", "Fiber, sodium, potassium, vitamins & minerals", config.showMicronutrients) to
+            { v: Boolean -> onUpdateConfig(config.copy(showMicronutrients = v)) },
+        Triple("Weekly Calorie Bank", "7-day rolling calorie deficit/surplus balance", config.showWeeklyCalorieBank) to
+            { v: Boolean -> onUpdateConfig(config.copy(showWeeklyCalorieBank = v)) },
+        Triple("Intermittent Fasting Timer", "16:8 / 18:6 fasting arc & metabolic stage", config.showFastingTimer) to
+            { v: Boolean -> onUpdateConfig(config.copy(showFastingTimer = v)) },
+        Triple("Adaptive TDEE Coach", "14-day expenditure estimate from intake & weight", config.showAdaptiveTdeeCoach) to
+            { v: Boolean -> onUpdateConfig(config.copy(showAdaptiveTdeeCoach = v)) },
+        Triple("7-Day Recap & CSV Reports", "Weekly summary stats & share/export tools", config.showWeeklyRecap) to
+            { v: Boolean -> onUpdateConfig(config.copy(showWeeklyRecap = v)) },
+        Triple("Active Exercise & Workouts", "Logged workouts & Health Connect calories burned", config.showActiveExercise) to
+            { v: Boolean -> onUpdateConfig(config.copy(showActiveExercise = v)) }
+    )
+
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        title = {
+            Column {
+                Text("Customize Overview", fontWeight = FontWeight.Bold)
+                Text(
+                    text = "${config.visibleCount} of 8 cards visible",
+                    fontSize = 12.sp,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                )
+            }
+        },
+        text = {
+            Column(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .height(380.dp),
+                verticalArrangement = Arrangement.spacedBy(8.dp)
+            ) {
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(6.dp)
+                ) {
+                    FilterChip(
+                        selected = config.visibleCount <= 2,
+                        onClick = {
+                            haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                            onUpdateConfig(
+                                com.nutritrack.app.data.OverviewCardsConfig(
+                                    showCalorieMacroRings = true,
+                                    showHydration = true,
+                                    showMicronutrients = false,
+                                    showWeeklyCalorieBank = false,
+                                    showFastingTimer = false,
+                                    showAdaptiveTdeeCoach = false,
+                                    showWeeklyRecap = false,
+                                    showActiveExercise = false
+                                )
+                            )
+                        },
+                        label = { Text("Minimal", fontSize = 11.sp) }
+                    )
+                    FilterChip(
+                        selected = config.visibleCount in 3..5,
+                        onClick = {
+                            haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                            onUpdateConfig(
+                                com.nutritrack.app.data.OverviewCardsConfig(
+                                    showCalorieMacroRings = true,
+                                    showHydration = true,
+                                    showMicronutrients = true,
+                                    showWeeklyCalorieBank = true,
+                                    showFastingTimer = false,
+                                    showAdaptiveTdeeCoach = false,
+                                    showWeeklyRecap = false,
+                                    showActiveExercise = false
+                                )
+                            )
+                        },
+                        label = { Text("Balanced", fontSize = 11.sp) }
+                    )
+                    FilterChip(
+                        selected = config.visibleCount == 8,
+                        onClick = {
+                            haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                            onUpdateConfig(com.nutritrack.app.data.OverviewCardsConfig())
+                        },
+                        label = { Text("All", fontSize = 11.sp) }
+                    )
+                }
+
+                androidx.compose.foundation.lazy.LazyColumn(
+                    modifier = Modifier.weight(1f),
+                    verticalArrangement = Arrangement.spacedBy(6.dp)
+                ) {
+                    items(items.size) { index ->
+                        val (meta, onToggle) = items[index]
+                        val (title, subtitle, checked) = meta
+                        Surface(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .clip(RoundedCornerShape(12.dp))
+                                .clickable {
+                                    haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                                    onToggle(!checked)
+                                },
+                            shape = RoundedCornerShape(12.dp),
+                            color = MaterialTheme.colorScheme.surfaceContainerLow
+                        ) {
+                            Row(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .padding(horizontal = 12.dp, vertical = 8.dp),
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.SpaceBetween
+                            ) {
+                                Column(modifier = Modifier.weight(1f)) {
+                                    Text(
+                                        text = title,
+                                        fontSize = 13.sp,
+                                        fontWeight = FontWeight.SemiBold,
+                                        color = MaterialTheme.colorScheme.onSurface
+                                    )
+                                    Text(
+                                        text = subtitle,
+                                        fontSize = 11.sp,
+                                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                        maxLines = 2,
+                                        overflow = TextOverflow.Ellipsis
+                                    )
+                                }
+                                Spacer(modifier = Modifier.width(8.dp))
+                                androidx.compose.material3.Switch(
+                                    checked = checked,
+                                    onCheckedChange = { newVal ->
+                                        haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                                        onToggle(newVal)
+                                    }
+                                )
+                            }
+                        }
+                    }
+                }
+            }
+        },
+        confirmButton = {
+            Button(onClick = onDismiss) {
+                Text("Done")
+            }
+        }
+    )
+}

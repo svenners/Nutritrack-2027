@@ -619,7 +619,11 @@ fun MainScreen(
                                                         onEndFast = repo::endFast,
                                                         onChangeFastingHours = repo::setFastingTargetHours,
                                                         weightHistory = userProfile.weightHistory,
-                                                        onRestoreMeal = repo::restoreLoggedMeal
+                                                        onRestoreMeal = repo::restoreLoggedMeal,
+                                                        overviewCards = syncSettings.overviewCards,
+                                                        onUpdateOverviewCards = { cfg ->
+                                                            repo.updateSyncSettings { it.copy(overviewCards = cfg) }
+                                                        }
                                                     )
                                                 } else {
                                                     MealsTimelineScreen(

@@ -126,4 +126,31 @@ class NutriTrackV3UpgradeTest {
         repo.restoreLoggedMeal(logged)
         assertTrue(repo.loggedMeals.value.any { it.id == logged.id })
     }
+
+    @Test
+    fun overviewCardsConfig_persistsThroughBackupAndRestore() {
+        val repo = NutriTrackRepository()
+        assertEquals(8, repo.syncSettings.value.overviewCards.visibleCount)
+
+        val minimal = OverviewCardsConfig(
+            showCalorieMacroRings = true,
+            showHydration = true,
+            showMicronutrients = false,
+            showWeeklyCalorieBank = false,
+            showFastingTimer = false,
+            showAdaptiveTdeeCoach = false,
+            showWeeklyRecap = false,
+            showActiveExercise = false
+        )
+        repo.updateSyncSettings { it.copy(overviewCards = minimal) }
+        assertEquals(2, repo.syncSettings.value.overviewCards.visibleCount)
+
+        val backup = repo.exportBackupJson()
+        val fresh = NutriTrackRepository()
+        assertTrue(fresh.restoreFromBackupJson(backup))
+        assertEquals(2, fresh.syncSettings.value.overviewCards.visibleCount)
+        assertTrue(fresh.syncSettings.value.overviewCards.showCalorieMacroRings)
+        assertTrue(fresh.syncSettings.value.overviewCards.showHydration)
+        assertFalse(fresh.syncSettings.value.overviewCards.showFastingTimer)
+    }
 }

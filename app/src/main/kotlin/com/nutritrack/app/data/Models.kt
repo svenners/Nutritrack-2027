@@ -504,8 +504,33 @@ data class SyncSettings(
     val fastingEnabled: Boolean = false,
     val fastingStartEpochMs: Long? = null,
     val fastingTargetHours: Int = 16,
-    val streakFreezesRemaining: Int = 2
+    val streakFreezesRemaining: Int = 2,
+    val overviewCards: OverviewCardsConfig = OverviewCardsConfig()
 )
+
+@Serializable
+data class OverviewCardsConfig(
+    val showCalorieMacroRings: Boolean = true,
+    val showHydration: Boolean = true,
+    val showMicronutrients: Boolean = true,
+    val showWeeklyCalorieBank: Boolean = true,
+    val showFastingTimer: Boolean = true,
+    val showAdaptiveTdeeCoach: Boolean = true,
+    val showWeeklyRecap: Boolean = true,
+    val showActiveExercise: Boolean = true
+) {
+    val visibleCount: Int
+        get() = listOf(
+            showCalorieMacroRings,
+            showHydration,
+            showMicronutrients,
+            showWeeklyCalorieBank,
+            showFastingTimer,
+            showAdaptiveTdeeCoach,
+            showWeeklyRecap,
+            showActiveExercise
+        ).count { it }
+}
 
 @Serializable
 data class WeightLogEntry(

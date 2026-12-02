@@ -22,6 +22,8 @@ import com.nutritrack.app.data.WeightLogEntry
 import com.nutritrack.app.ui.components.AdaptiveTdeeCoachCard
 import com.nutritrack.app.ui.components.AnimatedCounterText
 import com.nutritrack.app.ui.components.CelebrationConfettiOverlay
+import androidx.compose.material.icons.filled.Tune
+import com.nutritrack.app.ui.components.CustomizeOverviewCardsDialog
 import com.nutritrack.app.ui.components.IntermittentFastingCard
 import com.nutritrack.app.ui.components.WaterWaveHydrationCard
 import com.nutritrack.app.ui.components.WeeklyRecapShareCard
@@ -214,9 +216,12 @@ fun DiaryScreen(
     onEndFast: () -> Unit = {},
     onChangeFastingHours: (Int) -> Unit = {},
     weightHistory: List<WeightLogEntry> = emptyList(),
-    onRestoreMeal: (LoggedMealItem) -> Unit = {}
+    onRestoreMeal: (LoggedMealItem) -> Unit = {},
+    overviewCards: com.nutritrack.app.data.OverviewCardsConfig = com.nutritrack.app.data.OverviewCardsConfig(),
+    onUpdateOverviewCards: (com.nutritrack.app.data.OverviewCardsConfig) -> Unit = {}
 ) {
     var microsExpanded by remember { mutableStateOf(true) }
+    var showCustomizeCardsDialog by remember { mutableStateOf(false) }
     var showQuickLogDialog by remember { mutableStateOf(false) }
     var quickLogSlot by remember { mutableStateOf<MealSlot?>(null) }
     var preselectedQuickFood by remember { mutableStateOf<FoodItem?>(null) }
@@ -281,117 +286,176 @@ fun DiaryScreen(
                 )
             }
 
-            // 2. Hero Calorie & Macronutrient Summary Card (includes Macronutrient Ratio Donut Chart)
+            // 1b. Customize Overview Cards Bar
             item {
-                HeroCalorieAndMacroCard(
-                    consumedCalories = consumedCalories,
-                    targetCalories = goals.dailyCalorieTarget,
-                    burnedCalories = totalBurnedCalories,
-                    eatBackBurned = goals.eatBackExerciseCalories,
-                    remainingCalories = remainingCalories,
-                    proteinG = totalProtein,
-                    proteinTargetG = goals.proteinTargetGrams,
-                    carbsG = totalCarbs,
-                    carbsTargetG = goals.carbsTargetGrams,
-                    fatG = totalFat,
-                    fatTargetG = goals.fatTargetGrams,
-                    numberFormat = numberFormat,
-                    goals = goals,
-                    onSelectNutrient = { inspectingNutrient = it },
-                    onToggleEatBackBurned = onToggleEatBackCalories
-                )
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Text(
+                        text = "Overview (${overviewCards.visibleCount}/8 cards)",
+                        fontSize = 11.sp,
+                        fontWeight = FontWeight.SemiBold,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+                    Surface(
+                        modifier = Modifier
+                            .clip(CircleShape)
+                            .clickable { showCustomizeCardsDialog = true },
+                        shape = CircleShape,
+                        color = MaterialTheme.colorScheme.surfaceContainerLowest,
+                        border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.6f))
+                    ) {
+                        Row(
+                            modifier = Modifier.padding(horizontal = 10.dp, vertical = 5.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(4.dp)
+                        ) {
+                            Icon(
+                                imageVector = Icons.Default.Tune,
+                                contentDescription = "Customize Overview Cards",
+                                tint = MaterialTheme.colorScheme.primary,
+                                modifier = Modifier.size(14.dp)
+                            )
+                            Text(
+                                text = "Customize Cards",
+                                fontSize = 11.sp,
+                                fontWeight = FontWeight.Bold,
+                                color = MaterialTheme.colorScheme.primary
+                            )
+                        }
+                    }
+                }
+            }
+
+            // 2. Hero Calorie & Macronutrient Summary Card (includes Macronutrient Ratio Donut Chart)
+            if (overviewCards.showCalorieMacroRings) {
+                item {
+                    HeroCalorieAndMacroCard(
+                        consumedCalories = consumedCalories,
+                        targetCalories = goals.dailyCalorieTarget,
+                        burnedCalories = totalBurnedCalories,
+                        eatBackBurned = goals.eatBackExerciseCalories,
+                        remainingCalories = remainingCalories,
+                        proteinG = totalProtein,
+                        proteinTargetG = goals.proteinTargetGrams,
+                        carbsG = totalCarbs,
+                        carbsTargetG = goals.carbsTargetGrams,
+                        fatG = totalFat,
+                        fatTargetG = goals.fatTargetGrams,
+                        numberFormat = numberFormat,
+                        goals = goals,
+                        onSelectNutrient = { inspectingNutrient = it },
+                        onToggleEatBackBurned = onToggleEatBackCalories
+                    )
+                }
             }
 
             // 2a. Interactive Water Wave Hydration Card
-            item {
-                WaterWaveHydrationCard(
-                    waterMl = waterMl,
-                    targetMl = goals.waterTargetMl,
-                    onAddWater = onAddWater,
-                    onGoalReached = {
-                        showConfetti = true
-                        toastMessage = "Hydration goal reached! Great job!"
-                    }
-                )
+            if (overviewCards.showHydration) {
+                item {
+                    WaterWaveHydrationCard(
+                        waterMl = waterMl,
+                        targetMl = goals.waterTargetMl,
+                        onAddWater = onAddWater,
+                        onGoalReached = {
+                            showConfetti = true
+                            toastMessage = "Hydration goal reached! Great job!"
+                        }
+                    )
+                }
             }
 
             // 2b. Expandable Key Micronutrients Drawer
-            item {
-                MicronutrientsDrawerCard(
-                    micros = totalMicros,
-                    goals = goals,
-                    expanded = microsExpanded,
-                    onToggle = { microsExpanded = !microsExpanded },
-                    onSelectNutrient = { inspectingNutrient = it }
-                )
+            if (overviewCards.showMicronutrients) {
+                item {
+                    MicronutrientsDrawerCard(
+                        micros = totalMicros,
+                        goals = goals,
+                        expanded = microsExpanded,
+                        onToggle = { microsExpanded = !microsExpanded },
+                        onSelectNutrient = { inspectingNutrient = it }
+                    )
+                }
             }
 
             // 2c. Weekly Calorie Bank & Deficit/Surplus Balance
-            item {
-                WeeklyCalorieBankCard(
-                    selectedDate = selectedDate,
-                    allLoggedMeals = if (allLoggedMeals.isNotEmpty()) allLoggedMeals else mealsForDay,
-                    allExerciseLogs = if (allExerciseLogs.isNotEmpty()) allExerciseLogs else exerciseLogsForDay,
-                    goals = goals,
-                    onSelectDate = onSelectDate
-                )
+            if (overviewCards.showWeeklyCalorieBank) {
+                item {
+                    WeeklyCalorieBankCard(
+                        selectedDate = selectedDate,
+                        allLoggedMeals = if (allLoggedMeals.isNotEmpty()) allLoggedMeals else mealsForDay,
+                        allExerciseLogs = if (allExerciseLogs.isNotEmpty()) allExerciseLogs else exerciseLogsForDay,
+                        goals = goals,
+                        onSelectDate = onSelectDate
+                    )
+                }
             }
 
             // 2c-ii. Intermittent Fasting Timer Card
-            item {
-                IntermittentFastingCard(
-                    fastingStartEpochMs = fastingStartEpochMs,
-                    targetHours = fastingTargetHours,
-                    onStartFast = onStartFast,
-                    onEndFast = onEndFast,
-                    onChangeTargetHours = onChangeFastingHours
-                )
+            if (overviewCards.showFastingTimer) {
+                item {
+                    IntermittentFastingCard(
+                        fastingStartEpochMs = fastingStartEpochMs,
+                        targetHours = fastingTargetHours,
+                        onStartFast = onStartFast,
+                        onEndFast = onEndFast,
+                        onChangeTargetHours = onChangeFastingHours
+                    )
+                }
             }
 
             // 2c-iii. Adaptive TDEE Coach & Weekly Shareable Recap
-            item {
-                AdaptiveTdeeCoachCard(
-                    allLoggedMeals = allLoggedMeals,
-                    weightHistory = weightHistory,
-                    goals = goals
-                )
+            if (overviewCards.showAdaptiveTdeeCoach) {
+                item {
+                    AdaptiveTdeeCoachCard(
+                        allLoggedMeals = allLoggedMeals,
+                        weightHistory = weightHistory,
+                        goals = goals
+                    )
+                }
             }
-            item {
-                WeeklyRecapShareCard(
-                    allLoggedMeals = allLoggedMeals,
-                    waterByDateMl = waterByDateMl,
-                    weightHistory = weightHistory,
-                    goals = goals
-                )
+            if (overviewCards.showWeeklyRecap) {
+                item {
+                    WeeklyRecapShareCard(
+                        allLoggedMeals = allLoggedMeals,
+                        waterByDateMl = waterByDateMl,
+                        weightHistory = weightHistory,
+                        goals = goals
+                    )
+                }
             }
 
             // 2d. Active Exercise & Health Connect Workouts Card
-            item {
-                ActiveExerciseCard(
-                    exerciseLogs = exerciseLogsForDay,
-                    eatBackCalories = goals.eatBackExerciseCalories,
-                    isSyncing = isSyncingHealthConnect,
-                    onLogWorkoutClick = { showLogWorkoutDialog = true },
-                    onDeleteWorkout = onDeleteWorkout,
-                    onToggleEatBack = onToggleEatBackCalories,
-                    onSyncHealthConnect = {
-                        if (onSyncHealthConnect != null) {
-                            coroutineScope.launch {
-                                isSyncingHealthConnect = true
-                                try {
-                                    val res = onSyncHealthConnect()
-                                    toastMessage = res.message
-                                } catch (e: Exception) {
-                                    toastMessage = "Sync failed: ${e.message}"
-                                } finally {
-                                    isSyncingHealthConnect = false
+            if (overviewCards.showActiveExercise) {
+                item {
+                    ActiveExerciseCard(
+                        exerciseLogs = exerciseLogsForDay,
+                        eatBackCalories = goals.eatBackExerciseCalories,
+                        isSyncing = isSyncingHealthConnect,
+                        onLogWorkoutClick = { showLogWorkoutDialog = true },
+                        onDeleteWorkout = onDeleteWorkout,
+                        onToggleEatBack = onToggleEatBackCalories,
+                        onSyncHealthConnect = {
+                            if (onSyncHealthConnect != null) {
+                                coroutineScope.launch {
+                                    isSyncingHealthConnect = true
+                                    try {
+                                        val res = onSyncHealthConnect()
+                                        toastMessage = res.message
+                                    } catch (e: Exception) {
+                                        toastMessage = "Sync failed: ${e.message}"
+                                    } finally {
+                                        isSyncingHealthConnect = false
+                                    }
                                 }
+                            } else {
+                                toastMessage = "Health Connect sync unavailable"
                             }
-                        } else {
-                            toastMessage = "Health Connect sync unavailable"
                         }
-                    }
-                )
+                    )
+                }
             }
 
             // 2e. Quick Log & Copy Actions Bar
@@ -503,6 +567,14 @@ fun DiaryScreen(
         CelebrationConfettiOverlay(
             visible = showConfetti,
             onFinished = { showConfetti = false }
+        )
+    }
+
+    if (showCustomizeCardsDialog) {
+        CustomizeOverviewCardsDialog(
+            config = overviewCards,
+            onUpdateConfig = onUpdateOverviewCards,
+            onDismiss = { showCustomizeCardsDialog = false }
         )
     }
 
