@@ -665,10 +665,17 @@ fun SettingsAndSyncScreen(
                         onRemoteBackup = onRemoteDriveBackup,
                         onExportToDriveFile = {
                             try {
-                                exportDriveLauncher.launch("backup_latest.json")
+                                exportDriveLauncher.launch("nutritrack_backup.json")
                             } catch (_: Exception) {
                                 onBackupNow()
                                 statusToast = "Saved backup_latest.json!"
+                            }
+                        },
+                        onImportFromFile = {
+                            try {
+                                importDriveLauncher.launch(arrayOf("application/json", "*/*"))
+                            } catch (_: Exception) {
+                                statusToast = "Unable to open file picker on this device."
                             }
                         },
                         onRestoreBackup = {
@@ -2050,6 +2057,7 @@ private fun GoogleDriveBackupCard(
     onBackupNow: () -> Unit,
     onRemoteBackup: (suspend () -> DriveSyncResult)? = null,
     onExportToDriveFile: () -> Unit,
+    onImportFromFile: () -> Unit = {},
     onRestoreBackup: () -> Unit,
     onRemoteRestore: (suspend () -> Pair<Boolean, DriveSyncResult>)? = null,
     onAuthIntentRequired: ((Intent) -> Unit)? = null,
@@ -2441,6 +2449,35 @@ private fun GoogleDriveBackupCard(
                             )
                         }
                     }
+                }
+            }
+
+            // Direct Local File Import / Export (always opens Android file picker)
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.spacedBy(8.dp)
+            ) {
+                OutlinedButton(
+                    onClick = onImportFromFile,
+                    modifier = Modifier.weight(1f),
+                    shape = RoundedCornerShape(12.dp)
+                ) {
+                    Text(
+                        text = "Import JSON File",
+                        fontSize = 12.sp,
+                        fontWeight = FontWeight.SemiBold
+                    )
+                }
+                OutlinedButton(
+                    onClick = onExportToDriveFile,
+                    modifier = Modifier.weight(1f),
+                    shape = RoundedCornerShape(12.dp)
+                ) {
+                    Text(
+                        text = "Export JSON File",
+                        fontSize = 12.sp,
+                        fontWeight = FontWeight.SemiBold
+                    )
                 }
             }
         }
