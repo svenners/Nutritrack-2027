@@ -12,9 +12,13 @@ class NutriTrackApplication : Application() {
 
     override fun onCreate() {
         super.onCreate()
-        // Sync smart reminder schedule with current settings on app startup
-        if (repository.syncSettings.value.dailyRemindersEnabled) {
-            MealReminderScheduler.scheduleDailyReminders(applicationContext)
+        // Sync smart reminder schedule with current settings on app startup (best-effort)
+        try {
+            if (repository.syncSettings.value.dailyRemindersEnabled) {
+                MealReminderScheduler.scheduleDailyReminders(applicationContext)
+            }
+        } catch (_: Exception) {
+            // Never block or crash app startup if WorkManager is unavailable
         }
     }
 }
