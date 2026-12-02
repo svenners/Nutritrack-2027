@@ -1,0 +1,1804 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>NutriCore / NutriTrack — Interactive Desktop Preview</title>
+  <link href="https://fonts.googleapis.com/css2?family=Material+Symbols+Outlined:opsz,wght,FILL,GRAD@20..48,100..700,0..1,-50..200" rel="stylesheet" />
+  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=Plus+Jakarta+Sans:wght@400;500;600;700&display=swap" rel="stylesheet" />
+  <script src="https://cdn.tailwindcss.com"></script>
+  <script>
+    tailwind.config = {
+      darkMode: "class",
+      theme: {
+        extend: {
+          colors: {
+            "primary": "#006948",
+            "on-primary": "#ffffff",
+            "primary-container": "#00855d",
+            "primary-fixed": "#85f8c4",
+            "on-primary-fixed": "#002114",
+            "secondary": "#855300",
+            "secondary-container": "#fea619",
+            "secondary-fixed": "#ffddb8",
+            "on-secondary-fixed": "#2a1700",
+            "tertiary": "#0058be",
+            "tertiary-container": "#2170e4",
+            "surface": "#faf8ff",
+            "surface-container-lowest": "#ffffff",
+            "surface-container-low": "#f2f3ff",
+            "surface-container": "#eaedff",
+            "surface-container-high": "#e2e7ff",
+            "on-surface": "#131b2e",
+            "on-surface-variant": "#3d4a42",
+            "outline": "#6d7a72",
+            "outline-variant": "#bccac0",
+            "inverse-surface": "#283044",
+            "inverse-on-surface": "#eef0ff",
+            "error": "#ba1a1a"
+          },
+          fontFamily: {
+            sans: ["Plus Jakarta Sans", "Inter", "sans-serif"]
+          }
+        }
+      }
+    };
+  </script>
+</head>
+<body class="bg-slate-900 min-h-screen flex flex-col items-center justify-start py-6 px-4 font-sans select-none">
+  <!-- Desktop Frame Top Info Bar -->
+  <div class="w-full max-w-[430px] mb-3 flex items-center justify-between text-slate-300 text-xs px-2">
+    <span class="font-semibold text-emerald-400 flex items-center gap-1.5">
+      <span class="w-2 h-2 rounded-full bg-emerald-400 animate-ping"></span>
+      NutriTrack Interactive Desktop Simulator
+    </span>
+    <span>Grams (g) &amp; Portions (x) Enabled</span>
+  </div>
+
+  <!-- Phone Frame Container -->
+  <div class="w-full max-w-[430px] bg-surface text-on-surface rounded-[32px] shadow-2xl border-4 border-slate-700 overflow-hidden flex flex-col min-h-[820px] max-h-[860px] relative">
+    <!-- Top App Bar -->
+    <header class="h-14 px-4 bg-surface/90 backdrop-blur border-b border-surface-container flex items-center justify-between shrink-0">
+      <div class="flex items-center gap-2">
+        <div class="w-8 h-8 rounded-lg bg-primary text-white flex items-center justify-center">
+          <span class="material-symbols-outlined text-[18px]">eco</span>
+        </div>
+        <span class="font-bold text-base">NutriCore</span>
+        <span class="text-outline-variant">•</span>
+        <span id="header-tab-title" class="text-sm font-semibold text-on-surface-variant">Diary</span>
+      </div>
+      <div class="flex items-center gap-1.5">
+        <button onclick="openSettingsModal()" title="Settings & Sync" class="w-8 h-8 rounded-full flex items-center justify-center text-on-surface-variant hover:bg-surface-container transition">
+          <span class="material-symbols-outlined text-[20px]">settings</span>
+        </button>
+        <div onclick="openUserProfileModal()" title="View &amp; Edit Profile" class="w-8 h-8 rounded-full bg-primary-fixed text-on-primary-fixed font-bold text-xs flex items-center justify-center cursor-pointer hover:ring-2 hover:ring-primary transition" id="topbar-avatar">
+          ET
+        </div>
+      </div>
+    </header>
+
+    <!-- Scrollable Screen Content -->
+    <main class="flex-1 overflow-y-auto p-4 pb-24 space-y-4" id="main-scroll">
+      <!-- TAB 1: DIARY -->
+      <section id="tab-diary" class="space-y-4">
+        <div class="flex items-center justify-between">
+          <div class="flex items-center gap-1.5">
+            <span class="font-bold text-base">Today, Oct 24</span>
+            <span class="w-2 h-2 rounded-full bg-primary inline-block"></span>
+          </div>
+          <div class="px-3 py-1 rounded-full bg-secondary-fixed text-on-secondary-fixed text-xs font-semibold flex items-center gap-1">
+            <span class="material-symbols-outlined text-[15px] text-secondary">local_fire_department</span>
+            6 Day Streak
+          </div>
+        </div>
+
+        <!-- Calorie & Macro Summary Card -->
+        <div class="bg-surface-container-lowest rounded-2xl p-4 shadow-sm space-y-3">
+          <div class="flex items-center justify-between">
+            <div>
+              <div class="text-xs uppercase tracking-wider text-on-surface-variant font-semibold">Remaining</div>
+              <div class="text-3xl font-bold text-primary" id="diary-remaining-kcal">920</div>
+              <div class="text-xs text-on-surface-variant">of <span id="diary-target-kcal">2200</span> kcal target</div>
+            </div>
+            <div class="text-right space-y-1">
+              <div class="text-xs text-on-surface-variant">Consumed: <span class="font-bold text-on-surface" id="diary-consumed-kcal">1280</span> kcal</div>
+              <div class="w-36 bg-surface-container-high h-2 rounded-full overflow-hidden">
+                <div id="diary-cal-bar" class="bg-primary h-full rounded-full transition-all" style="width: 58%"></div>
+              </div>
+              <div class="inline-flex items-center gap-1 text-[11px] bg-surface-container-low text-primary px-2 py-0.5 rounded-md font-medium">
+                <span class="material-symbols-outlined text-[14px]">eco</span> On track
+              </div>
+            </div>
+          </div>
+
+          <div class="grid grid-cols-3 gap-2 pt-1">
+            <div class="bg-surface-container-low p-2.5 rounded-xl">
+              <div class="text-[11px] font-semibold text-secondary">Protein</div>
+              <div class="text-sm font-bold"><span id="diary-pro-val">92</span>g <span class="text-[11px] font-normal text-on-surface-variant">/ 165g</span></div>
+            </div>
+            <div class="bg-surface-container-low p-2.5 rounded-xl">
+              <div class="text-[11px] font-semibold text-tertiary">Carbs</div>
+              <div class="text-sm font-bold"><span id="diary-carb-val">96</span>g <span class="text-[11px] font-normal text-on-surface-variant">/ 248g</span></div>
+            </div>
+            <div class="bg-surface-container-low p-2.5 rounded-xl">
+              <div class="text-[11px] font-semibold text-secondary">Fat</div>
+              <div class="text-sm font-bold"><span id="diary-fat-val">48</span>g <span class="text-[11px] font-normal text-on-surface-variant">/ 61g</span></div>
+            </div>
+          </div>
+        </div>
+
+        <!-- Micronutrients Card -->
+        <div class="bg-surface-container-lowest rounded-2xl p-4 shadow-sm space-y-2.5">
+          <div class="flex items-center justify-between">
+            <div class="flex items-center gap-1.5">
+              <span class="material-symbols-outlined text-primary text-[18px]">science</span>
+              <span class="font-bold text-sm">Key Micronutrients</span>
+            </div>
+            <span class="px-2 py-0.5 rounded-full bg-primary-fixed text-on-primary-fixed text-[11px] font-semibold">Live RDA</span>
+          </div>
+          <div class="grid grid-cols-2 gap-2 text-xs" id="diary-micros-grid"></div>
+        </div>
+
+        <!-- Stored Favourite Items Quick-Use Strip -->
+        <div class="bg-surface-container-lowest rounded-2xl p-3.5 shadow-sm space-y-2">
+          <div class="flex items-center justify-between">
+            <div class="flex items-center gap-1.5">
+              <span class="text-secondary text-sm">★</span>
+              <span class="font-bold text-xs">Favourite Items (<span id="diary-fav-count">4</span>)</span>
+            </div>
+            <span class="text-[10px] text-on-surface-variant">Click to log in g or portions</span>
+          </div>
+          <div id="diary-favorites-strip" class="flex gap-2 overflow-x-auto pb-1"></div>
+        </div>
+
+        <!-- Meals Timeline Overview Card -->
+        <div onclick="switchTab('timeline')" class="bg-surface-container-lowest p-4 rounded-2xl shadow-sm space-y-3 cursor-pointer hover:ring-1 hover:ring-primary/20 transition">
+          <div class="flex items-center justify-between">
+            <div class="flex items-center gap-2.5">
+              <div class="w-9 h-9 rounded-full bg-primary/10 text-primary flex items-center justify-center">
+                <span class="material-symbols-outlined text-[20px]">restaurant</span>
+              </div>
+              <div>
+                <div class="font-bold text-sm">Meals Timeline</div>
+                <div class="text-[11px] text-on-surface-variant"><span id="diary-timeline-slots-count">4</span> of 4 slots logged</div>
+              </div>
+            </div>
+            <button onclick="event.stopPropagation(); switchTab('timeline')" class="px-3 py-1.5 rounded-xl bg-surface-container-high text-primary font-semibold text-xs flex items-center gap-1 hover:bg-primary hover:text-white transition">
+              <span>Open Timeline</span>
+              <span class="material-symbols-outlined text-[14px]">arrow_forward</span>
+            </button>
+          </div>
+          <div class="grid grid-cols-4 gap-2 text-center" id="diary-slots-preview">
+            <div class="p-2 rounded-xl bg-surface-container-low">
+              <div class="text-[10px] text-on-surface-variant font-medium">Breakfast</div>
+              <div class="text-xs font-bold text-primary" id="preview-slot-breakfast">420</div>
+              <div class="text-[9px] text-outline">kcal</div>
+            </div>
+            <div class="p-2 rounded-xl bg-surface-container-low">
+              <div class="text-[10px] text-on-surface-variant font-medium">Lunch</div>
+              <div class="text-xs font-bold text-primary" id="preview-slot-lunch">580</div>
+              <div class="text-[9px] text-outline">kcal</div>
+            </div>
+            <div class="p-2 rounded-xl bg-surface-container-low">
+              <div class="text-[10px] text-on-surface-variant font-medium">Dinner</div>
+              <div class="text-xs font-bold text-primary" id="preview-slot-dinner">510</div>
+              <div class="text-[9px] text-outline">kcal</div>
+            </div>
+            <div class="p-2 rounded-xl bg-surface-container-low">
+              <div class="text-[10px] text-on-surface-variant font-medium">Snacks</div>
+              <div class="text-xs font-bold text-primary" id="preview-slot-snacks">170</div>
+              <div class="text-[9px] text-outline">kcal</div>
+            </div>
+          </div>
+        </div>
+      </section>
+
+      <!-- TAB: MEALS TIMELINE -->
+      <section id="tab-timeline" class="hidden space-y-3">
+        <!-- Daily Intake Summary Card -->
+        <div class="bg-surface-container-lowest p-4 rounded-2xl shadow-sm space-y-2">
+          <div class="flex items-center justify-between">
+            <div class="flex items-center gap-2">
+              <div class="w-7 h-7 rounded-full bg-primary/10 text-primary flex items-center justify-center">
+                <span class="material-symbols-outlined text-[16px]">restaurant</span>
+              </div>
+              <span class="font-bold text-xs">Daily Intake Summary</span>
+            </div>
+            <span class="text-xs font-bold text-primary" id="timeline-kcal-ratio">1,680 / 2,150 kcal</span>
+          </div>
+          <div class="w-full bg-surface-container-high h-1.5 rounded-full overflow-hidden">
+            <div id="timeline-progress-bar" class="bg-primary h-full rounded-full transition-all duration-300" style="width: 78%"></div>
+          </div>
+          <div class="flex justify-between items-center text-[11px] text-on-surface-variant pt-0.5">
+            <span>Remaining: <b id="timeline-remaining" class="text-on-surface">470 kcal</b></span>
+            <div class="flex gap-2">
+              <span class="text-amber-500 font-semibold" id="timeline-p">P: 110/140g</span>
+              <span class="text-blue-500 font-semibold" id="timeline-c">C: 180/220g</span>
+              <span class="text-red-500 font-semibold" id="timeline-f">F: 52/65g</span>
+            </div>
+          </div>
+        </div>
+
+        <!-- Timeline Quick Log / Copy Buttons -->
+        <div class="grid grid-cols-2 gap-2">
+          <button onclick="promptQuickAddKcal()" class="py-2 px-3 rounded-xl border border-surface-container-high text-xs font-semibold flex items-center justify-center gap-1.5 hover:bg-surface-container">
+            <span class="material-symbols-outlined text-[15px] text-primary">local_fire_department</span>
+            <span>⚡ Quick-Add Kcal</span>
+          </button>
+          <button onclick="copyYesterdayMeals()" class="py-2 px-3 rounded-xl border border-surface-container-high text-xs font-semibold flex items-center justify-center gap-1.5 hover:bg-surface-container">
+            <span class="material-symbols-outlined text-[15px] text-primary">content_copy</span>
+            <span>📋 Copy Yesterday</span>
+          </button>
+        </div>
+
+        <!-- Meals Timeline Slots Breakdown -->
+        <div class="space-y-2.5">
+          <div class="flex items-center justify-between">
+            <span class="font-bold text-sm">Meals Breakdown <span class="text-[11px] font-normal text-on-surface-variant">(Tap item to edit g/portions)</span></span>
+            <button onclick="switchTab('search')" class="text-xs font-semibold text-primary hover:underline">+ Log Food</button>
+          </div>
+          <div id="timeline-meals-list" class="space-y-2.5"></div>
+        </div>
+      </section>
+
+      <!-- TAB: FAVORITES -->
+      <section id="tab-favorites" class="hidden space-y-3">
+        <div class="bg-surface-container-lowest p-4 rounded-2xl shadow-sm flex items-center justify-between">
+          <div>
+            <div class="flex items-center gap-1.5">
+              <span class="text-amber-500 font-bold text-base">★</span>
+              <span class="font-bold text-sm">Favourites</span>
+            </div>
+            <div class="text-[11px] text-on-surface-variant"><span id="fav-tab-count">4</span> saved foods for 1-tap logging &amp; shopping</div>
+          </div>
+          <button onclick="switchTab('search')" class="px-3 py-1.5 rounded-full bg-primary/10 text-primary text-xs font-semibold hover:bg-primary/20">+ Find More</button>
+        </div>
+
+        <div class="flex gap-2">
+          <input id="fav-search-input" type="text" placeholder="Filter favourites..." class="flex-1 h-10 px-3 rounded-xl bg-surface-container-lowest border border-surface-container-high text-xs focus:outline-none focus:border-primary" oninput="renderFavoritesTab()" />
+        </div>
+
+        <div id="favorites-tab-list" class="space-y-2.5"></div>
+      </section>
+
+      <!-- TAB 2: SEARCH & BARCODE -->
+      <section id="tab-search" class="hidden space-y-3">
+        <div class="bg-surface-container-low p-3 rounded-xl flex items-center justify-between">
+          <div class="flex items-center gap-2">
+            <span class="material-symbols-outlined text-primary text-[18px]">verified</span>
+            <div>
+              <div class="text-xs font-bold">Open Food Facts &amp; USDA FoodData</div>
+              <div class="text-[11px] text-on-surface-variant">Search by text or EAN-13/UPC barcode</div>
+            </div>
+          </div>
+          <span class="text-[10px] px-2 py-0.5 rounded-full bg-primary/10 text-primary font-semibold">Live API</span>
+        </div>
+
+        <div class="flex gap-2">
+          <input id="food-search-input" type="text" placeholder="Search food or barcode (e.g. Oats, 7394376616228)..." class="flex-1 h-10 px-3 rounded-xl bg-surface-container-lowest border border-surface-container-high text-xs focus:outline-none focus:border-primary" oninput="renderSearchResults()" />
+          <button onclick="lookupLiveOpenFoodFacts()" class="px-3 h-10 rounded-xl bg-primary text-white text-xs font-semibold">Live Lookup</button>
+        </div>
+
+        <!-- Filter Pills: Favourites vs All Sources -->
+        <div class="flex gap-1.5 overflow-x-auto pb-1">
+          <button id="filter-btn-favs" onclick="setSearchFilter('favs')" class="px-3 py-1 rounded-full bg-primary text-white text-[11px] font-semibold shrink-0">★ Favourites</button>
+          <button id="filter-btn-all" onclick="setSearchFilter('all')" class="px-3 py-1 rounded-full bg-surface-container text-on-surface-variant text-[11px] font-semibold shrink-0">All Sources</button>
+        </div>
+
+        <div id="search-results-list" class="space-y-2.5"></div>
+      </section>
+
+      <!-- TAB 3: RECIPES -->
+      <section id="tab-recipes" class="hidden space-y-3">
+        <div class="bg-surface-container-lowest p-4 rounded-2xl shadow-sm flex items-center justify-between">
+          <div>
+            <div class="font-bold text-sm">Meal Prep &amp; Recipe Portioning</div>
+            <div class="text-xs text-on-surface-variant">Portion out batches by Grams or Portions, repeat at will, or send to Shopping List</div>
+          </div>
+        </div>
+        <div id="recipes-list" class="space-y-3"></div>
+      </section>
+
+      <!-- TAB 4: SHOPPING LIST -->
+      <section id="tab-shopping" class="hidden space-y-3">
+        <div class="bg-surface-container-lowest p-4 rounded-2xl shadow-sm space-y-2">
+          <div class="flex items-center justify-between">
+            <div class="font-bold text-sm">Smart Grocery &amp; Pantry Checklist</div>
+            <button onclick="clearCheckedShopping()" class="text-xs text-primary font-semibold">Clear Checked</button>
+          </div>
+          <div class="flex gap-2">
+            <input id="shop-item-name" type="text" placeholder="Add grocery item..." class="flex-1 h-9 px-3 rounded-xl bg-surface-container-low text-xs" />
+            <input id="shop-item-qty" type="text" value="250g" class="w-20 h-9 px-2 rounded-xl bg-surface-container-low text-xs" />
+            <button onclick="addShoppingItem()" class="px-3 h-9 rounded-xl bg-primary text-white text-xs font-bold">+</button>
+          </div>
+        </div>
+        <div id="shopping-list-container" class="space-y-2"></div>
+      </section>
+
+      <!-- TAB 5: SETTINGS, BIOMETRICS & HEALTH CONNECT -->
+      <section id="tab-settings" class="hidden space-y-3">
+        <div class="flex items-center gap-2 mb-2">
+          <button onclick="closeSettingsModal()" class="w-8 h-8 rounded-full flex items-center justify-center hover:bg-surface-container text-on-surface-variant">
+            <span class="material-symbols-outlined text-[20px]">arrow_back</span>
+          </button>
+          <span class="font-bold text-sm">Settings & Cloud Sync</span>
+        </div>
+        <!-- User Profile Card -->
+        <div onclick="openUserProfileModal()" class="bg-surface-container-lowest p-4 rounded-2xl shadow-sm flex items-center justify-between cursor-pointer hover:ring-2 hover:ring-primary transition">
+          <div class="flex items-center gap-3">
+            <div id="settings-profile-avatar" class="w-12 h-12 rounded-full bg-primary-fixed text-on-primary-fixed font-bold text-base flex items-center justify-center shrink-0">
+              ET
+            </div>
+            <div>
+              <div class="flex items-center gap-1.5">
+                <span id="settings-profile-name" class="font-bold text-sm">Emma Taylor</span>
+                <span class="material-symbols-outlined text-primary text-[16px]">verified</span>
+              </div>
+              <div id="settings-profile-email" class="text-xs text-on-surface-variant">emma.taylor@example.org</div>
+              <div class="mt-1 flex items-center gap-1.5">
+                <span id="settings-profile-weight-badge" class="text-[10px] px-2 py-0.5 rounded-full bg-primary/10 text-primary font-semibold">62.4 kg • 1,839 kcal</span>
+                <span class="text-[10px] px-2 py-0.5 rounded-full bg-surface-container-high text-on-surface-variant font-medium">Health Connect</span>
+              </div>
+            </div>
+          </div>
+          <button class="w-10 h-10 rounded-full bg-surface-container flex items-center justify-center text-on-surface hover:bg-primary hover:text-white transition">
+            <span class="material-symbols-outlined text-[18px]">edit</span>
+          </button>
+        </div>
+
+        <!-- Biometrics & Weight Goal Card -->
+        <div class="bg-surface-container-lowest p-4 rounded-2xl shadow-sm space-y-3">
+          <div class="flex items-center justify-between">
+            <div class="flex items-center gap-2">
+              <span class="material-symbols-outlined text-primary">scale</span>
+              <div>
+                <div class="font-bold text-sm">Biometrics &amp; Weight Goal</div>
+                <div class="text-[11px] text-on-surface-variant">Mifflin-St Jeor Dynamic Caloric Requirements</div>
+              </div>
+            </div>
+            <span class="px-2 py-0.5 rounded-full bg-primary-fixed text-on-primary-fixed text-[10px] font-bold">Health Connect Dynamic</span>
+          </div>
+
+          <div class="grid grid-cols-2 gap-2 text-xs">
+            <div class="p-2.5 rounded-xl bg-surface-container-low">
+              <div class="text-[11px] text-on-surface-variant">Height &amp; Age</div>
+              <div class="font-bold text-sm"><span id="bio-height">175</span> cm • <span id="bio-age">30</span> yrs (<span id="bio-gender">M</span>)</div>
+            </div>
+            <div class="p-2.5 rounded-xl bg-surface-container-low">
+              <div class="text-[11px] text-on-surface-variant">Current Weight (Scale)</div>
+              <div class="font-bold text-sm text-primary"><span id="bio-cur-weight">78.5</span> kg</div>
+            </div>
+            <div class="p-2.5 rounded-xl bg-surface-container-low">
+              <div class="text-[11px] text-on-surface-variant">Target Weight</div>
+              <div class="font-bold text-sm text-tertiary"><span id="bio-tgt-weight">72.0</span> kg</div>
+            </div>
+            <div class="p-2.5 rounded-xl bg-surface-container-low">
+              <div class="text-[11px] text-on-surface-variant">Goal Timeline</div>
+              <div class="font-bold text-sm"><span id="bio-weeks">12</span> weeks</div>
+            </div>
+          </div>
+
+          <!-- Calorie Formula Computation Breakdown -->
+          <div class="p-3 rounded-xl bg-surface-container-low text-xs space-y-1">
+            <div class="flex justify-between text-on-surface-variant">
+              <span>BMR (Basal Rate):</span>
+              <span class="font-semibold" id="bio-bmr">1,755 kcal</span>
+            </div>
+            <div class="flex justify-between text-on-surface-variant">
+              <span>Base Maintenance (TDEE):</span>
+              <span class="font-semibold" id="bio-maintenance">2,413 kcal</span>
+            </div>
+            <div class="flex justify-between text-secondary">
+              <span>Target Adjustment:</span>
+              <span class="font-semibold" id="bio-adjustment">-596 kcal/day</span>
+            </div>
+            <div class="border-t border-surface-container my-1 pt-1 flex justify-between font-bold text-primary text-sm">
+              <span>Dynamic Daily Target:</span>
+              <span id="bio-target-cal">1,817 kcal/day</span>
+            </div>
+          </div>
+
+          <!-- Health Connect Weight Sync Controls -->
+          <div class="space-y-1.5">
+            <div class="text-[11px] font-semibold text-on-surface-variant">Simulate Smart Scale Reading via Health Connect:</div>
+            <div class="grid grid-cols-4 gap-1.5">
+              <button onclick="simulateHealthConnectWeight(78.0)" class="py-1 px-1.5 rounded-lg bg-surface-container text-[11px] font-semibold text-center hover:bg-primary hover:text-white transition">78.0 kg</button>
+              <button onclick="simulateHealthConnectWeight(77.2)" class="py-1 px-1.5 rounded-lg bg-surface-container text-[11px] font-semibold text-center hover:bg-primary hover:text-white transition">77.2 kg</button>
+              <button onclick="simulateHealthConnectWeight(76.5)" class="py-1 px-1.5 rounded-lg bg-surface-container text-[11px] font-semibold text-center hover:bg-primary hover:text-white transition">76.5 kg</button>
+              <button onclick="simulateHealthConnectWeight(75.8)" class="py-1 px-1.5 rounded-lg bg-surface-container text-[11px] font-semibold text-center hover:bg-primary hover:text-white transition">75.8 kg</button>
+            </div>
+          </div>
+        </div>
+
+        <div class="bg-surface-container-lowest p-4 rounded-2xl shadow-sm space-y-3">
+          <div class="flex items-center justify-between">
+            <div class="flex items-center gap-2">
+              <span class="material-symbols-outlined text-tertiary">add_to_drive</span>
+              <div>
+                <div class="font-bold text-sm">Google Drive Backup &amp; Sync</div>
+                <div class="text-[11px] text-on-surface-variant" id="drive-sync-status">emma.taylor@gmail.com • Google Drive AppData / NutriCore</div>
+              </div>
+            </div>
+            <span class="px-2 py-0.5 rounded-full bg-primary-fixed text-on-primary-fixed text-[10px] font-bold">Active</span>
+          </div>
+          <div class="p-2.5 rounded-xl bg-surface-container-low flex items-center justify-between text-xs">
+            <div class="flex items-center gap-2 text-on-surface">
+              <span class="material-symbols-outlined text-[16px] text-tertiary">account_circle</span>
+              <span class="font-semibold" id="drive-email-display">emma.taylor@gmail.com</span>
+            </div>
+            <button onclick="promptChangeDriveEmail()" class="text-primary font-semibold text-[11px] hover:underline">Switch Account</button>
+          </div>
+          <div class="grid grid-cols-2 gap-2">
+            <button onclick="downloadBackupJson()" class="py-2.5 rounded-xl bg-primary text-white text-xs font-semibold flex items-center justify-center gap-1">
+              <span class="material-symbols-outlined text-[16px]">cloud_upload</span> Backup to Drive
+            </button>
+            <label class="py-2.5 rounded-xl bg-surface-container-high text-on-surface text-xs font-semibold flex items-center justify-center gap-1 cursor-pointer">
+              <span class="material-symbols-outlined text-[16px]">history</span> Restore from Drive
+              <input type="file" accept=".json" class="hidden" onchange="restoreBackupFile(event)" />
+            </label>
+          </div>
+        </div>
+
+        <div class="bg-surface-container-lowest p-4 rounded-2xl shadow-sm space-y-2.5">
+          <div class="flex items-center justify-between">
+            <div class="flex items-center gap-2">
+              <span class="material-symbols-outlined text-primary">favorite</span>
+              <div>
+                <div class="font-bold text-sm">Android Health Connect</div>
+                <div class="text-[11px] text-primary font-semibold">Connected &amp; Authorized (Two-Way Sync)</div>
+              </div>
+            </div>
+            <span class="material-symbols-outlined text-primary">verified_user</span>
+          </div>
+          <div class="p-2.5 rounded-xl bg-surface-container-low flex items-center justify-between text-xs">
+            <span>Write Nutrition (Calories, Macros &amp; Micros)</span>
+            <input type="checkbox" checked class="accent-emerald-700 w-4 h-4" />
+          </div>
+          <div class="p-3 rounded-xl bg-primary/10 border border-primary/20 space-y-2">
+            <div class="flex items-center justify-between text-xs font-semibold">
+              <span class="flex items-center gap-1.5"><span class="material-symbols-outlined text-[16px] text-primary">edit_note</span> Edit Nutrition in Health Connect</span>
+              <span class="text-[10px] text-primary font-bold">Two-Way Sync</span>
+            </div>
+            <div class="text-[11px] text-on-surface-variant">View, edit calories/macros, or delete records directly within Health Connect. Deleting a meal in NutriCore also removes its Health Connect record.</div>
+            <div class="grid grid-cols-2 gap-2 pt-1">
+              <button onclick="showToast('Opened Health Connect Nutrition Manager')" class="py-1.5 px-2 rounded-lg bg-primary text-white text-[11px] font-bold text-center hover:bg-primary-container">Manage Records</button>
+              <button onclick="showToast('Opening Android Health Connect Settings...')" class="py-1.5 px-2 rounded-lg border border-primary/30 text-primary text-[11px] font-bold text-center hover:bg-surface-container">System App</button>
+            </div>
+          </div>
+          <div class="p-2.5 rounded-xl bg-surface-container-low flex items-center justify-between text-xs">
+            <span>Read Active Energy Burned (+340 kcal)</span>
+            <input type="checkbox" checked class="accent-emerald-700 w-4 h-4" />
+          </div>
+          <div class="p-2.5 rounded-xl bg-surface-container-low flex items-center justify-between text-xs">
+            <span>Read Weight &amp; Scale Metrics (<span id="hc-weight-label">78.5 kg</span>)</span>
+            <input type="checkbox" checked class="accent-emerald-700 w-4 h-4" />
+          </div>
+        </div>
+      </section>
+    </main>
+
+    <!-- Quantity Editor Modal (Grams or Portions) -->
+    <div id="qty-modal" class="hidden absolute inset-0 bg-black/50 backdrop-blur-xs z-40 flex items-center justify-center p-4">
+      <div class="bg-surface-container-lowest w-full rounded-2xl p-4 shadow-xl space-y-3">
+        <div class="flex items-center justify-between">
+          <div>
+            <div id="modal-food-title" class="font-bold text-sm text-on-surface">Log Food</div>
+            <div id="modal-food-sub" class="text-[11px] text-on-surface-variant">1 portion = 100g</div>
+          </div>
+          <span id="modal-conversion-badge" class="text-xs font-bold text-primary">100g = 1x</span>
+        </div>
+
+        <!-- Unit Switcher: Grams (g) vs Portions (x) -->
+        <div class="bg-surface-container p-1 rounded-full grid grid-cols-2 gap-1 text-xs">
+          <button id="btn-mode-grams" onclick="setModalUnitMode('grams')" class="py-1.5 rounded-full bg-white text-primary font-bold shadow-xs">Grams (g)</button>
+          <button id="btn-mode-portions" onclick="setModalUnitMode('portions')" class="py-1.5 rounded-full text-on-surface-variant font-medium">Portions (x)</button>
+        </div>
+
+        <!-- Editable Quantity Input -->
+        <div class="flex items-center gap-2">
+          <input id="modal-qty-input" type="number" step="any" min="1" value="100" oninput="onModalQtyInput()" class="flex-1 h-10 px-3 rounded-xl bg-surface-container-low font-bold text-sm focus:outline-none border border-primary" />
+          <span id="modal-unit-suffix" class="text-xs font-bold text-on-surface-variant w-16">grams</span>
+        </div>
+
+        <!-- Quick Presets -->
+        <div id="modal-presets" class="flex gap-1.5 overflow-x-auto pb-1"></div>
+
+        <!-- Meal Slot Selector -->
+        <div class="flex items-center justify-between text-xs">
+          <span class="font-semibold">Meal Slot: <span class="text-red-500 font-semibold">* Mandatory</span></span>
+          <select id="modal-slot-select" class="px-2.5 py-1.5 rounded-lg bg-surface-container-low font-semibold border border-outline/30 focus:border-primary">
+            <option value="" disabled selected>-- Choose Meal (Mandatory) --</option>
+            <option value="Breakfast">Breakfast</option>
+            <option value="Lunch">Lunch</option>
+            <option value="Dinner">Dinner</option>
+            <option value="Snacks">Snacks</option>
+          </select>
+        </div>
+
+        <!-- Live Calculated Nutrition Preview -->
+        <div id="modal-nutrition-preview" class="p-2.5 rounded-xl bg-surface-container-low text-xs space-y-0.5"></div>
+
+        <div class="flex justify-end gap-2 pt-1">
+          <button onclick="closeQtyModal()" class="px-3 py-2 rounded-xl text-xs font-semibold text-on-surface-variant">Cancel</button>
+          <button onclick="confirmQtyModal()" id="modal-confirm-btn" class="px-4 py-2 rounded-xl bg-primary text-white text-xs font-bold">Log Food</button>
+        </div>
+      </div>
+    </div>
+
+    <!-- Toast Notification -->
+    <div id="toast" class="hidden absolute bottom-20 left-1/2 -translate-x-1/2 bg-inverse-surface text-white px-4 py-2 rounded-full text-xs font-semibold shadow-lg z-50"></div>
+
+    <!-- Floating Action Button (FAB) for Log Food -->
+    <div id="diary-fab" class="absolute bottom-20 right-4 z-30">
+      <button onclick="switchTab('search')" class="px-4 py-3 rounded-full bg-primary text-white shadow-xl hover:shadow-2xl hover:bg-primary-container transition flex items-center gap-2 font-bold text-sm">
+        <span class="material-symbols-outlined text-[22px]">add</span>
+        <span>Log Food</span>
+      </button>
+    </div>
+
+    <!-- User Profile Fullscreen / Modal -->
+    <div id="user-profile-modal" class="hidden absolute inset-0 bg-surface z-50 overflow-y-auto flex flex-col">
+      <div class="h-14 px-4 bg-surface-container-lowest border-b border-surface-container flex items-center justify-between shrink-0 sticky top-0 z-10">
+        <div class="flex items-center gap-2">
+          <button onclick="closeUserProfileModal()" class="w-10 h-10 rounded-full flex items-center justify-center hover:bg-surface-container">
+            <span class="material-symbols-outlined text-[22px]">arrow_back</span>
+          </button>
+          <span class="font-bold text-base">User Profile &amp; Health</span>
+        </div>
+        <button onclick="openEditProfileModal()" class="w-10 h-10 rounded-full flex items-center justify-center text-primary hover:bg-primary/10">
+          <span class="material-symbols-outlined text-[20px]">edit</span>
+        </button>
+      </div>
+
+      <div class="p-4 space-y-3.5 flex-1 pb-10">
+        <!-- Identity Card -->
+        <div class="bg-surface-container-lowest p-5 rounded-2xl shadow-sm text-center space-y-3">
+          <div class="relative inline-block mx-auto">
+            <div id="modal-prof-avatar" class="w-20 h-20 rounded-full bg-primary-fixed text-on-primary-fixed font-bold text-2xl flex items-center justify-center mx-auto">
+              ET
+            </div>
+            <button onclick="openEditProfileModal()" class="absolute bottom-0 right-0 w-8 h-8 rounded-full bg-primary text-white flex items-center justify-center shadow">
+              <span class="material-symbols-outlined text-[16px]">photo_camera</span>
+            </button>
+          </div>
+          <div>
+            <div class="flex items-center justify-center gap-1.5">
+              <span id="modal-prof-name" class="font-bold text-lg">Emma Taylor</span>
+              <span class="material-symbols-outlined text-primary text-[18px]">verified</span>
+            </div>
+            <div id="modal-prof-email" class="text-xs text-on-surface-variant">emma.taylor@example.org</div>
+            <div id="modal-prof-bio" class="text-xs text-outline mt-1">Clean eating enthusiast &amp; marathon runner</div>
+          </div>
+          <div class="flex justify-center gap-2 pt-1">
+            <span class="text-[11px] px-2.5 py-1 rounded-full bg-surface-container-high font-medium">Member since Sept 2026</span>
+            <button onclick="openEditProfileModal()" class="text-[11px] px-3 py-1 rounded-full border border-primary text-primary font-semibold hover:bg-primary/5">Edit Profile</button>
+          </div>
+        </div>
+
+        <!-- Health Connect Banner -->
+        <div class="bg-surface-container-low p-3.5 rounded-2xl flex items-center justify-between">
+          <div class="flex items-center gap-3">
+            <div class="w-10 h-10 rounded-full bg-primary-fixed/40 flex items-center justify-center text-primary">
+              <span class="material-symbols-outlined text-[22px]">health_and_safety</span>
+            </div>
+            <div>
+              <div class="flex items-center gap-1.5">
+                <span class="font-bold text-xs">Health Connect Active</span>
+                <span class="w-2 h-2 rounded-full bg-primary"></span>
+              </div>
+              <div class="text-[11px] text-on-surface-variant">Latest scale sync: <span id="modal-prof-hc-weight" class="font-semibold text-primary">62.4 kg</span></div>
+            </div>
+          </div>
+          <button onclick="syncHealthConnectWeight()" title="Sync Weight Now" class="w-10 h-10 rounded-full bg-surface-container flex items-center justify-center text-primary hover:bg-primary hover:text-white transition">
+            <span class="material-symbols-outlined text-[20px]">refresh</span>
+          </button>
+        </div>
+
+        <!-- Biometrics & Body Composition (2x2 Grid) -->
+        <div class="bg-surface-container-lowest p-4 rounded-2xl shadow-sm space-y-3">
+          <div class="flex items-center justify-between">
+            <div class="flex items-center gap-1.5 font-bold text-sm">
+              <span class="material-symbols-outlined text-primary text-[20px]">fitness_center</span>
+              <span>Biometrics &amp; Metabolism</span>
+            </div>
+            <button onclick="openRecordWeightModal()" class="px-3 py-1 rounded-full bg-primary text-white text-xs font-bold">+ Log Weight</button>
+          </div>
+
+          <div class="flex gap-2 text-xs">
+            <span id="modal-prof-height-age" class="px-2.5 py-1 rounded-full bg-surface-container-high font-medium">168 cm • 29 yrs • Female</span>
+          </div>
+
+          <div class="grid grid-cols-2 gap-2 text-xs">
+            <div class="p-2.5 rounded-xl bg-surface-container-low">
+              <div class="text-[11px] text-on-surface-variant">Current Weight</div>
+              <div id="modal-prof-cur-weight" class="font-bold text-base text-primary">62.4 kg</div>
+              <div id="modal-prof-bmi" class="text-[10px] text-primary font-semibold">BMI 22.1 (Healthy)</div>
+            </div>
+            <div class="p-2.5 rounded-xl bg-surface-container-low">
+              <div class="text-[11px] text-on-surface-variant">Basal Rate (BMR)</div>
+              <div id="modal-prof-bmr" class="font-bold text-base text-secondary">1,385 kcal</div>
+              <div class="text-[10px] text-on-surface-variant">Mifflin-St Jeor base</div>
+            </div>
+            <div class="p-2.5 rounded-xl bg-surface-container-low">
+              <div class="text-[11px] text-on-surface-variant">Maintenance (TDEE)</div>
+              <div id="modal-prof-tdee" class="font-bold text-base">2,147 kcal</div>
+              <div class="text-[10px] text-on-surface-variant">1.55x activity factor</div>
+            </div>
+            <div class="p-2.5 rounded-xl bg-surface-container-low border border-primary/20">
+              <div class="text-[11px] text-on-surface-variant">Dynamic Target</div>
+              <div id="modal-prof-target-cal" class="font-bold text-base text-primary">1,839 kcal</div>
+              <div class="text-[10px] text-primary font-semibold">-308 kcal/day deficit</div>
+            </div>
+          </div>
+        </div>
+
+        <!-- Strategy & Pace Card -->
+        <div class="bg-surface-container-lowest p-4 rounded-2xl shadow-sm space-y-2.5">
+          <div class="flex items-center justify-between">
+            <div class="flex items-center gap-1.5 font-bold text-sm">
+              <span class="material-symbols-outlined text-primary text-[20px]">track_changes</span>
+              <span>Goal &amp; Timeline</span>
+            </div>
+            <button onclick="openEditProfileModal()" class="text-xs text-primary font-semibold">Edit Goal</button>
+          </div>
+          <div class="p-3 rounded-xl bg-surface-container-low flex items-center justify-between">
+            <div>
+              <div id="modal-prof-goal-type" class="text-xs font-bold">Weight Loss &amp; Lean Muscle</div>
+              <div id="modal-prof-goal-sub" class="text-[11px] text-on-surface-variant">Target: 59.0 kg over 12 weeks</div>
+            </div>
+            <span id="modal-prof-pace-badge" class="px-2.5 py-1 rounded-full bg-primary/10 text-primary text-xs font-bold">-0.28 kg/wk</span>
+          </div>
+        </div>
+
+        <!-- Lifestyle & Dietary Preferences -->
+        <div class="bg-surface-container-lowest p-4 rounded-2xl shadow-sm space-y-2.5">
+          <div class="flex items-center justify-between">
+            <div class="flex items-center gap-1.5 font-bold text-sm">
+              <span class="material-symbols-outlined text-primary text-[20px]">restaurant</span>
+              <span>Lifestyle &amp; Preferences</span>
+            </div>
+            <button onclick="openEditProfileModal()" class="text-xs text-primary font-semibold">Edit</button>
+          </div>
+          <div>
+            <div class="text-[11px] text-on-surface-variant font-semibold mb-1">Activity Level</div>
+            <div id="modal-prof-activity-label" class="text-xs font-medium">Moderately Active (3-5 days/week)</div>
+          </div>
+          <div>
+            <div class="text-[11px] text-on-surface-variant font-semibold mb-1">Dietary Preferences</div>
+            <div id="modal-prof-diet-chips" class="flex gap-1.5 flex-wrap"></div>
+          </div>
+          <div>
+            <div class="text-[11px] text-on-surface-variant font-semibold mb-1">Allergens &amp; Sensitivities</div>
+            <div id="modal-prof-allergen-chips" class="flex gap-1.5 flex-wrap"></div>
+          </div>
+        </div>
+
+        <!-- Weight History Log -->
+        <div class="bg-surface-container-lowest p-4 rounded-2xl shadow-sm space-y-2.5">
+          <div class="flex items-center justify-between">
+            <div class="flex items-center gap-1.5 font-bold text-sm">
+              <span class="material-symbols-outlined text-primary text-[20px]">history</span>
+              <span>Weight Check-in History</span>
+            </div>
+            <button onclick="openRecordWeightModal()" class="text-xs text-primary font-bold">+ Add Entry</button>
+          </div>
+          <div id="modal-prof-weight-history" class="space-y-2"></div>
+        </div>
+      </div>
+    </div>
+
+    <!-- Edit Profile Modal Dialog -->
+    <div id="edit-profile-dialog" class="hidden absolute inset-0 bg-black/60 z-50 flex items-center justify-center p-4">
+      <div class="bg-surface w-full max-w-sm rounded-2xl p-5 shadow-2xl space-y-3.5 max-h-[90vh] overflow-y-auto">
+        <div class="flex items-center justify-between">
+          <span class="font-bold text-base">Edit User Profile</span>
+          <button onclick="closeEditProfileModal()" class="text-on-surface-variant">✕</button>
+        </div>
+
+        <div class="space-y-2.5 text-xs">
+          <div>
+            <label class="block font-semibold mb-1">Full Name</label>
+            <input id="edit-name" type="text" class="w-full h-9 px-3 rounded-xl bg-surface-container-low border border-surface-container-high focus:outline-none focus:border-primary" />
+          </div>
+
+          <div>
+            <label class="block font-semibold mb-1">Email Address</label>
+            <input id="edit-email" type="email" class="w-full h-9 px-3 rounded-xl bg-surface-container-low border border-surface-container-high focus:outline-none focus:border-primary" />
+          </div>
+
+          <div>
+            <label class="block font-semibold mb-1">Bio / Tagline</label>
+            <input id="edit-bio" type="text" class="w-full h-9 px-3 rounded-xl bg-surface-container-low border border-surface-container-high focus:outline-none focus:border-primary" />
+          </div>
+
+          <div class="grid grid-cols-2 gap-2">
+            <div>
+              <label class="block font-semibold mb-1">Age (yrs)</label>
+              <input id="edit-age" type="number" class="w-full h-9 px-3 rounded-xl bg-surface-container-low border border-surface-container-high focus:outline-none focus:border-primary" oninput="calcEditProfilePreview()" />
+            </div>
+            <div>
+              <label class="block font-semibold mb-1">Height (cm)</label>
+              <input id="edit-height" type="number" class="w-full h-9 px-3 rounded-xl bg-surface-container-low border border-surface-container-high focus:outline-none focus:border-primary" oninput="calcEditProfilePreview()" />
+            </div>
+          </div>
+
+          <div class="grid grid-cols-2 gap-2">
+            <div>
+              <label class="block font-semibold mb-1">Current Weight (kg)</label>
+              <input id="edit-weight" type="number" step="0.1" class="w-full h-9 px-3 rounded-xl bg-surface-container-low border border-surface-container-high focus:outline-none focus:border-primary" oninput="calcEditProfilePreview()" />
+            </div>
+            <div>
+              <label class="block font-semibold mb-1">Target Weight (kg)</label>
+              <input id="edit-target-weight" type="number" step="0.1" class="w-full h-9 px-3 rounded-xl bg-surface-container-low border border-surface-container-high focus:outline-none focus:border-primary" oninput="calcEditProfilePreview()" />
+            </div>
+          </div>
+
+          <div class="grid grid-cols-2 gap-2">
+            <div>
+              <label class="block font-semibold mb-1">Goal Weeks</label>
+              <input id="edit-weeks" type="number" class="w-full h-9 px-3 rounded-xl bg-surface-container-low border border-surface-container-high focus:outline-none focus:border-primary" oninput="calcEditProfilePreview()" />
+            </div>
+            <div>
+              <label class="block font-semibold mb-1">Biological Sex</label>
+              <select id="edit-sex" class="w-full h-9 px-2 rounded-xl bg-surface-container-low border border-surface-container-high focus:outline-none focus:border-primary" onchange="calcEditProfilePreview()">
+                <option value="female">Female</option>
+                <option value="male">Male</option>
+              </select>
+            </div>
+          </div>
+
+          <div>
+            <label class="block font-semibold mb-1">Activity Level</label>
+            <select id="edit-activity" class="w-full h-9 px-2 rounded-xl bg-surface-container-low border border-surface-container-high focus:outline-none focus:border-primary" onchange="calcEditProfilePreview()">
+              <option value="1.2">Sedentary (desk job, little exercise)</option>
+              <option value="1.375">Lightly Active (1-3 days/wk)</option>
+              <option value="1.55" selected>Moderately Active (3-5 days/wk)</option>
+              <option value="1.725">Very Active (6-7 days/wk)</option>
+              <option value="1.9">Extra Active (athlete)</option>
+            </select>
+          </div>
+
+          <!-- Live dynamic computation preview -->
+          <div id="edit-live-preview" class="p-3 rounded-xl bg-primary/10 text-xs space-y-1">
+            <div class="font-bold text-primary">Live Recalculation Preview:</div>
+            <div id="edit-preview-text" class="text-on-surface font-medium">BMR: 1,385 kcal • TDEE: 2,147 kcal</div>
+            <div id="edit-preview-target" class="text-sm font-bold text-primary">New Target: 1,839 kcal/day</div>
+          </div>
+        </div>
+
+        <div class="flex justify-end gap-2 pt-1">
+          <button onclick="closeEditProfileModal()" class="px-3 py-2 rounded-xl text-xs font-semibold text-on-surface-variant">Cancel</button>
+          <button onclick="saveUserProfile()" class="px-4 py-2 rounded-xl bg-primary text-white text-xs font-bold">Save Profile</button>
+        </div>
+      </div>
+    </div>
+
+    <!-- Record Weight Quick Modal -->
+    <div id="record-weight-dialog" class="hidden absolute inset-0 bg-black/60 z-50 flex items-center justify-center p-4">
+      <div class="bg-surface w-full max-w-xs rounded-2xl p-5 shadow-2xl space-y-3">
+        <span class="font-bold text-base">Record Body Weight</span>
+        <p class="text-xs text-on-surface-variant">Logging a new weight will automatically recalculate your BMR and adjust your daily calorie targets.</p>
+        <div>
+          <label class="block text-xs font-semibold mb-1">Scale Weight (kg)</label>
+          <input id="rec-weight-input" type="number" step="0.1" class="w-full h-10 px-3 rounded-xl bg-surface-container-low border border-surface-container-high text-base font-bold text-primary focus:outline-none focus:border-primary" />
+        </div>
+        <div>
+          <label class="block text-xs font-semibold mb-1">Source</label>
+          <select id="rec-weight-source" class="w-full h-9 px-2 rounded-xl bg-surface-container-low text-xs">
+            <option value="Smart Scale / Manual">Smart Scale / Manual</option>
+            <option value="Health Connect">Health Connect</option>
+          </select>
+        </div>
+        <div class="flex justify-end gap-2 pt-2">
+          <button onclick="closeRecordWeightModal()" class="px-3 py-2 rounded-xl text-xs font-semibold text-on-surface-variant">Cancel</button>
+          <button onclick="confirmRecordWeight()" class="px-4 py-2 rounded-xl bg-primary text-white text-xs font-bold">Save &amp; Recalculate</button>
+        </div>
+      </div>
+    </div>
+
+    <!-- Bottom Navigation -->
+    <nav class="h-16 bg-surface-container-lowest border-t border-surface-container flex items-center justify-around px-1 shrink-0">
+      <button onclick="switchTab('diary')" id="nav-diary" class="flex flex-col items-center text-primary font-bold text-[10px]">
+        <span class="material-symbols-outlined text-[20px]">calendar_today</span>Diary
+      </button>
+      <button onclick="switchTab('timeline')" id="nav-timeline" class="flex flex-col items-center text-on-surface-variant text-[10px]">
+        <span class="material-symbols-outlined text-[20px]">restaurant</span>Timeline
+      </button>
+      <button onclick="switchTab('favorites')" id="nav-favorites" class="flex flex-col items-center text-on-surface-variant text-[10px]">
+        <span class="material-symbols-outlined text-[20px]">star</span>Favourites
+      </button>
+      <button onclick="switchTab('search')" id="nav-search" class="flex flex-col items-center text-on-surface-variant text-[10px]">
+        <span class="material-symbols-outlined text-[20px]">barcode_scanner</span>Search
+      </button>
+      <button onclick="switchTab('recipes')" id="nav-recipes" class="flex flex-col items-center text-on-surface-variant text-[10px]">
+        <span class="material-symbols-outlined text-[20px]">restaurant_menu</span>Recipes
+      </button>
+      <button onclick="switchTab('shopping')" id="nav-shopping" class="flex flex-col items-center text-on-surface-variant text-[10px]">
+        <span class="material-symbols-outlined text-[20px]">shopping_cart</span>Shopping
+      </button>
+    </nav>
+  </div>
+
+  <script>
+    const catalog = [
+      { id: "usda_171705", name: "Haas Avocado", imageUrl: "https://images.unsplash.com/photo-1523049673857-eb18f1d7b578?w=300&q=80", source: "USDA #171705", barcode: "0033383702018", serving: "100g", baseGrams: 100, kcal: 160, pro: 2, carbs: 9, fat: 15, fiber: 7, sodium: 7, potassium: 485, vitC: 10, vitD: 0, calcium: 12, iron: 0.6 },
+      { id: "off_7394376616228", name: "Oat Milk Barista Edition", imageUrl: "https://images.unsplash.com/photo-1550583724-b2692b85b150?w=300&q=80", source: "Open Food Facts", barcode: "7394376616228", serving: "240ml", baseGrams: 240, kcal: 130, pro: 3, carbs: 16, fat: 5, fiber: 2, sodium: 100, potassium: 390, vitC: 0, vitD: 3.6, calcium: 350, iron: 0.4 },
+      { id: "off_0855120003001", name: "Organic Rolled Oats", imageUrl: "https://images.unsplash.com/photo-1586201375761-83865001e31c?w=300&q=80", source: "Open Food Facts", barcode: "0855120003001", serving: "45g", baseGrams: 45, kcal: 170, pro: 5, carbs: 27, fat: 3, fiber: 5, sodium: 0, potassium: 190, vitC: 0, vitD: 0, calcium: 200, iron: 1.8 },
+      { id: "usda_175167", name: "Grilled Salmon Fillet", imageUrl: "https://images.unsplash.com/photo-1519708227418-c8fd9a32b7a2?w=300&q=80", source: "USDA #175167", barcode: "0020145000003", serving: "150g", baseGrams: 150, kcal: 208, pro: 22, carbs: 0, fat: 12, fiber: 0, sodium: 90, potassium: 620, vitC: 0, vitD: 14.2, calcium: 18, iron: 0.8 },
+      { id: "usda_170894", name: "Greek Yogurt Bowl", imageUrl: "https://images.unsplash.com/photo-1488477181946-6428a0291777?w=300&q=80", source: "USDA Verified", barcode: "0052159001124", serving: "250g", baseGrams: 250, kcal: 480, pro: 34, carbs: 42, fat: 11, fiber: 9, sodium: 320, potassium: 540, vitC: 38, vitD: 4.5, calcium: 420, iron: 3.2 },
+      { id: "usda_171477", name: "Quinoa Chicken Salad", imageUrl: "https://images.unsplash.com/photo-1540420773420-3366772f4999?w=300&q=80", source: "Meal Prep Batch", barcode: "0041383090127", serving: "380g", baseGrams: 380, kcal: 620, pro: 52, carbs: 48, fat: 22, fiber: 14, sodium: 980, potassium: 1180, vitC: 64, vitD: 4.5, calcium: 320, iron: 8.4 },
+      { id: "usda_170567", name: "Raw California Almonds", imageUrl: "https://images.unsplash.com/photo-1508061253366-f7da158b6d46?w=300&q=80", source: "USDA #170567", barcode: "0041570054161", serving: "30g", baseGrams: 30, kcal: 180, pro: 6, carbs: 6, fat: 15, fiber: 5, sodium: 150, potassium: 380, vitC: 2, vitD: 0, calcium: 180, iron: 2.6 }
+    ];
+
+    const state = {
+      waterMl: 0,
+      searchFilter: "all",
+      favoriteIds: [],
+      userProfile: {
+        name: "",
+        email: "",
+        bio: "",
+        avatarUrl: null,
+        avatarInitials: "",
+        ageYears: 30,
+        isFemale: true,
+        heightCm: 170.0,
+        currentWeightKg: 70.0,
+        targetWeightKg: 70.0,
+        goalPeriodWeeks: 12,
+        activityMultiplier: 1.375,
+        activityLevelLabel: "Moderately Active (3-5 days/week)",
+        goalType: "Maintain Weight",
+        dietaryPreferences: [],
+        allergens: [],
+        memberSince: "November 2026",
+        weightHistory: []
+      },
+      biometrics: {
+        heightCm: 170,
+        ageYears: 30,
+        currentWeightKg: 70.0,
+        targetWeightKg: 70.0,
+        goalPeriodWeeks: 12,
+        activityMultiplier: 1.375,
+        isFemale: true
+      },
+      meals: [],
+      recipes: [],
+      shopping: []
+    };
+
+    let modalCtx = null; // { baseFood, portions, unitMode: 'grams'|'portions', editMealIdx: null|number }
+
+    function openQtyModal(baseFood, initialPortions = 1.0, editMealIdx = null, defaultSlot = "") {
+      modalCtx = {
+        baseFood,
+        portions: initialPortions,
+        unitMode: "grams",
+        editMealIdx
+      };
+      document.getElementById("modal-food-title").textContent = (editMealIdx !== null ? "Edit Quantity: " : "Log: ") + baseFood.name;
+      document.getElementById("modal-food-sub").textContent = `1 portion = ${baseFood.baseGrams}g (${baseFood.kcal} kcal)`;
+      document.getElementById("modal-slot-select").value = defaultSlot || "";
+      document.getElementById("modal-confirm-btn").textContent = editMealIdx !== null ? "Update Quantity" : "Log to Diary";
+      document.getElementById("qty-modal").classList.remove("hidden");
+      setModalUnitMode("grams");
+    }
+
+    function closeQtyModal() {
+      document.getElementById("qty-modal").classList.add("hidden");
+      modalCtx = null;
+    }
+
+    function setModalUnitMode(mode) {
+      if (!modalCtx) return;
+      modalCtx.unitMode = mode;
+      const gBtn = document.getElementById("btn-mode-grams");
+      const pBtn = document.getElementById("btn-mode-portions");
+      const input = document.getElementById("modal-qty-input");
+      const suffix = document.getElementById("modal-unit-suffix");
+      const presets = document.getElementById("modal-presets");
+
+      if (mode === "grams") {
+        gBtn.className = "py-1.5 rounded-full bg-white text-primary font-bold shadow-xs";
+        pBtn.className = "py-1.5 rounded-full text-on-surface-variant font-medium";
+        input.value = Math.round(modalCtx.baseFood.baseGrams * modalCtx.portions);
+        suffix.textContent = "grams (g)";
+        presets.innerHTML = [30, 50, 100, 150, 200, 250, 300].map(g =>
+          `<button onclick="applyPresetGrams(${g})" class="px-2.5 py-1 rounded-full bg-surface-container text-[11px] font-semibold hover:bg-primary-fixed shrink-0">${g}g</button>`
+        ).join("");
+      } else {
+        pBtn.className = "py-1.5 rounded-full bg-white text-primary font-bold shadow-xs";
+        gBtn.className = "py-1.5 rounded-full text-on-surface-variant font-medium";
+        input.value = Math.round(modalCtx.portions * 100) / 100;
+        suffix.textContent = "portions";
+        presets.innerHTML = [0.25, 0.5, 0.75, 1.0, 1.5, 2.0, 3.0].map(p =>
+          `<button onclick="applyPresetPortions(${p})" class="px-2.5 py-1 rounded-full bg-surface-container text-[11px] font-semibold hover:bg-primary-fixed shrink-0">${p}x</button>`
+        ).join("");
+      }
+      updateModalPreview();
+    }
+
+    function applyPresetGrams(g) {
+      document.getElementById("modal-qty-input").value = g;
+      onModalQtyInput();
+    }
+
+    function applyPresetPortions(p) {
+      document.getElementById("modal-qty-input").value = p;
+      onModalQtyInput();
+    }
+
+    function onModalQtyInput() {
+      if (!modalCtx) return;
+      const val = parseFloat(document.getElementById("modal-qty-input").value);
+      if (!isNaN(val) && val > 0) {
+        modalCtx.portions = modalCtx.unitMode === "grams"
+          ? val / modalCtx.baseFood.baseGrams
+          : val;
+        updateModalPreview();
+      }
+    }
+
+    function updateModalPreview() {
+      if (!modalCtx) return;
+      const f = modalCtx.baseFood;
+      const p = modalCtx.portions;
+      const grams = Math.round(f.baseGrams * p);
+      const pRound = Math.round(p * 100) / 100;
+      document.getElementById("modal-conversion-badge").textContent = `${grams}g = ${pRound}x`;
+      document.getElementById("modal-nutrition-preview").innerHTML = `
+        <div class="font-bold text-primary">${Math.round(f.kcal * p)} kcal (${grams}g / ${pRound}x portion)</div>
+        <div>Protein: ${Math.round(f.pro * p)}g • Carbs: ${Math.round(f.carbs * p)}g • Fat: ${Math.round(f.fat * p)}g</div>
+        <div class="text-on-surface-variant text-[11px]">Fiber: ${Math.round((f.fiber || 0) * p)}g • Potassium: ${Math.round((f.potassium || 0) * p)}mg • Iron: ${((f.iron || 0) * p).toFixed(1)}mg</div>
+      `;
+    }
+
+    function confirmQtyModal() {
+      if (!modalCtx) return;
+      const f = modalCtx.baseFood;
+      const p = modalCtx.portions;
+      const slot = document.getElementById("modal-slot-select").value;
+      if (!slot) {
+        alert("Please select a meal slot (Breakfast, Lunch, Dinner, or Snacks). Meal categorisation is mandatory.");
+        document.getElementById("modal-slot-select").focus();
+        return;
+      }
+      const entry = {
+        id: Date.now(),
+        foodId: f.id,
+        slot,
+        name: f.name,
+        baseGrams: f.baseGrams,
+        portions: p,
+        kcal: Math.round(f.kcal * p),
+        pro: f.pro * p,
+        carbs: f.carbs * p,
+        fat: f.fat * p,
+        fiber: (f.fiber || 0) * p,
+        sodium: (f.sodium || 0) * p,
+        potassium: (f.potassium || 0) * p,
+        vitC: (f.vitC || 0) * p,
+        vitD: (f.vitD || 0) * p,
+        calcium: (f.calcium || 0) * p,
+        iron: (f.iron || 0) * p
+      };
+      if (modalCtx.editMealIdx !== null) {
+        state.meals[modalCtx.editMealIdx] = entry;
+        showToast(`Updated ${f.name} to ${Math.round(f.baseGrams * p)}g!`);
+      } else {
+        state.meals.push(entry);
+        showToast(`Logged ${Math.round(f.baseGrams * p)}g of ${f.name}!`);
+      }
+      closeQtyModal();
+      renderAll();
+    }
+
+    function showToast(msg) {
+      const el = document.getElementById("toast");
+      el.textContent = msg;
+      el.classList.remove("hidden");
+      setTimeout(() => el.classList.add("hidden"), 2000);
+    }
+
+    function openSettingsModal() {
+      switchTab('settings');
+    }
+    function closeSettingsModal() {
+      switchTab('diary');
+    }
+
+    function switchTab(tab) {
+      ["diary", "timeline", "favorites", "search", "recipes", "shopping", "settings"].forEach(t => {
+        const el = document.getElementById("tab-" + t);
+        if (el) el.classList.toggle("hidden", t !== tab);
+        const nav = document.getElementById("nav-" + t);
+        if (nav) {
+          nav.className = t === tab
+            ? "flex flex-col items-center text-primary font-bold text-[10px]"
+            : "flex flex-col items-center text-on-surface-variant text-[10px]";
+        }
+      });
+      document.getElementById("header-tab-title").textContent = tab.charAt(0).toUpperCase() + tab.slice(1);
+      const fab = document.getElementById("diary-fab");
+      if (fab) fab.classList.toggle("hidden", tab !== "diary" && tab !== "timeline");
+      renderAll();
+    }
+
+    function renderDiary() {
+      const consumed = state.meals.reduce((s, m) => s + m.kcal, 0);
+      const pro = state.meals.reduce((s, m) => s + m.pro, 0);
+      const carbs = state.meals.reduce((s, m) => s + m.carbs, 0);
+      const fat = state.meals.reduce((s, m) => s + m.fat, 0);
+      document.getElementById("diary-consumed-kcal").textContent = consumed;
+      document.getElementById("diary-remaining-kcal").textContent = Math.max(0, 2200 - consumed);
+      document.getElementById("diary-cal-bar").style.width = Math.min(100, Math.round((consumed / 2200) * 100)) + "%";
+      document.getElementById("diary-pro-val").textContent = Math.round(pro);
+      document.getElementById("diary-carb-val").textContent = Math.round(carbs);
+      document.getElementById("diary-fat-val").textContent = Math.round(fat);
+
+      // Timeline overview slots preview
+      const slots = ["Breakfast", "Lunch", "Dinner", "Snacks"];
+      let loggedSlotsCount = 0;
+      slots.forEach(slot => {
+        const slotMeals = state.meals.filter(m => m.slot.toLowerCase() === slot.toLowerCase());
+        const slotKcal = slotMeals.reduce((s, m) => s + m.kcal, 0);
+        const el = document.getElementById("preview-slot-" + slot.toLowerCase());
+        if (el) el.textContent = slotMeals.length > 0 ? slotKcal : "—";
+        if (slotMeals.length > 0) loggedSlotsCount++;
+      });
+      const slotCountEl = document.getElementById("diary-timeline-slots-count");
+      if (slotCountEl) slotCountEl.textContent = loggedSlotsCount;
+
+      // Timeline Tab Header & Progress
+      const timeKcalEl = document.getElementById("timeline-kcal-ratio");
+      if (timeKcalEl) timeKcalEl.textContent = `${consumed} / 2,200 kcal`;
+      const timeProgEl = document.getElementById("timeline-progress-bar");
+      if (timeProgEl) timeProgEl.style.width = Math.min(100, Math.round((consumed / 2200) * 100)) + "%";
+      const timeRemEl = document.getElementById("timeline-remaining");
+      if (timeRemEl) timeRemEl.textContent = `${Math.max(0, 2200 - consumed)} kcal`;
+      const timePEl = document.getElementById("timeline-p");
+      if (timePEl) timePEl.textContent = `P: ${Math.round(pro)}/140g`;
+      const timeCEl = document.getElementById("timeline-c");
+      if (timeCEl) timeCEl.textContent = `C: ${Math.round(carbs)}/220g`;
+      const timeFEl = document.getElementById("timeline-f");
+      if (timeFEl) timeFEl.textContent = `F: ${Math.round(fat)}/65g`;
+
+      const microTotals = state.meals.reduce((acc, m) => ({
+        fiber: acc.fiber + (m.fiber || 0),
+        sodium: acc.sodium + (m.sodium || 0),
+        potassium: acc.potassium + (m.potassium || 0),
+        vitC: acc.vitC + (m.vitC || 0),
+        vitD: acc.vitD + (m.vitD || 0),
+        calcium: acc.calcium + (m.calcium || 0),
+        iron: acc.iron + (m.iron || 0)
+      }), { fiber: 0, sodium: 0, potassium: 0, vitC: 0, vitD: 0, calcium: 0, iron: 0 });
+
+      document.getElementById("diary-micros-grid").innerHTML = `
+        <div class="p-2 rounded-xl bg-surface-container-low"><b>Fiber:</b> ${Math.round(microTotals.fiber)}g / 30g</div>
+        <div class="p-2 rounded-xl bg-surface-container-low"><b>Sodium:</b> ${Math.round(microTotals.sodium)}mg / 2300mg</div>
+        <div class="p-2 rounded-xl bg-surface-container-low"><b>Potassium:</b> ${Math.round(microTotals.potassium)}mg / 3400mg</div>
+        <div class="p-2 rounded-xl bg-surface-container-low"><b>Vitamin C:</b> ${Math.round(microTotals.vitC)}mg / 90mg</div>
+        <div class="p-2 rounded-xl bg-surface-container-low"><b>Calcium:</b> ${Math.round(microTotals.calcium)}mg / 1000mg</div>
+        <div class="p-2 rounded-xl bg-surface-container-low"><b>Iron:</b> ${microTotals.iron.toFixed(1)}mg / 16mg</div>
+      `;
+
+      const favFoods = catalog.filter(f => state.favoriteIds.includes(f.id));
+      document.getElementById("diary-fav-count").textContent = favFoods.length;
+      document.getElementById("diary-favorites-strip").innerHTML = favFoods.map(f => `
+        <div onclick="logFromSearch('${f.id}')" class="px-3 py-2 rounded-xl bg-surface-container-low hover:bg-primary-fixed cursor-pointer shrink-0 flex items-center gap-2">
+          <div>
+            <div class="text-xs font-bold">${f.name}</div>
+            <div class="text-[10px] text-primary font-semibold">${f.baseGrams}g • ${f.kcal} kcal</div>
+          </div>
+          <span class="w-5 h-5 rounded-full bg-primary text-white flex items-center justify-center text-xs font-bold">+</span>
+        </div>
+      `).join("");
+
+      const mealsHtml = state.meals.map((m, idx) => {
+        const g = Math.round((m.baseGrams || 100) * (m.portions || 1));
+        const pRound = Math.round((m.portions || 1) * 100) / 100;
+        const isFav = state.favoriteIds.includes(m.foodId);
+        const foodObj = catalog.find(x => x.id === m.foodId);
+        const imgUrl = foodObj ? foodObj.imageUrl : null;
+        return `
+        <div onclick="editLoggedMeal(${idx})" class="bg-surface-container-lowest p-3 rounded-xl shadow-sm flex items-center justify-between cursor-pointer hover:ring-1 hover:ring-primary gap-2.5">
+          <div class="flex items-center gap-2.5 min-w-0 flex-1">
+            <img src="${imgUrl || ''}" onerror="this.onerror=null;this.src='data:image/svg+xml,<svg xmlns=%22http://www.w3.org/2000/svg%22 viewBox=%220 0 40 40%22><rect width=%2240%22 height=%2240%22 fill=%22%23e2e7ff%22/><text x=%2250%25%22 y=%2255%25%22 dominant-baseline=%22middle%22 text-anchor=%22middle%22 font-family=%22sans-serif%22 font-size=%2216%22 font-weight=%22bold%22 fill=%22%23006948%22>${encodeURIComponent(m.name.slice(0,2).toUpperCase())}</text></svg>'" class="w-11 h-11 rounded-xl object-cover bg-surface-container shrink-0" />
+            <div class="min-w-0 flex-1">
+              <div class="text-[11px] font-bold text-primary truncate">${m.slot} • ${g}g (${pRound}x portion) — tap to edit</div>
+              <div class="font-bold text-sm truncate">${m.name}</div>
+              <div class="text-xs text-on-surface-variant truncate">P: ${Math.round(m.pro)}g • C: ${Math.round(m.carbs)}g • F: ${Math.round(m.fat)}g</div>
+            </div>
+          </div>
+          <div class="flex items-center gap-1.5 shrink-0">
+            <span class="font-bold text-sm mr-1">${m.kcal} kcal</span>
+            <button onclick="event.stopPropagation(); toggleFavorite('${m.foodId}')" title="Toggle Favourite" class="w-10 h-10 rounded-full bg-surface-container-low text-secondary hover:bg-secondary-fixed flex items-center justify-center text-sm font-bold">
+              ${isFav ? "★" : "☆"}
+            </button>
+            <button onclick="event.stopPropagation(); repeatMeal(${idx})" title="Repeat meal" class="w-10 h-10 rounded-full bg-surface-container-low text-primary hover:bg-primary-fixed flex items-center justify-center">
+              <span class="material-symbols-outlined text-[18px]">replay</span>
+            </button>
+          </div>
+        </div>`;
+      }).join("");
+
+      const timeListEl = document.getElementById("timeline-meals-list");
+      if (timeListEl) timeListEl.innerHTML = mealsHtml;
+      const diaryListEl = document.getElementById("diary-meals-list");
+      if (diaryListEl) diaryListEl.innerHTML = mealsHtml;
+        </div>
+      `}).join("");
+    }
+
+    function toggleFavorite(foodId) {
+      if (!foodId) return;
+      const idx = state.favoriteIds.indexOf(foodId);
+      const food = catalog.find(x => x.id === foodId);
+      if (idx >= 0) {
+        state.favoriteIds.splice(idx, 1);
+        showToast(`Removed ${food ? food.name : 'item'} from Favourites`);
+      } else {
+        state.favoriteIds.unshift(foodId);
+        showToast(`Saved ${food ? food.name : 'item'} to Favourites!`);
+      }
+      renderAll();
+    }
+
+    function setSearchFilter(mode) {
+      state.searchFilter = mode;
+      renderSearchResults();
+    }
+
+    function editLoggedMeal(idx) {
+      const m = state.meals[idx];
+      const p = m.portions || 1.0;
+      const baseFood = catalog.find(x => x.id === m.foodId) || {
+        id: m.foodId || "custom",
+        name: m.name,
+        baseGrams: m.baseGrams || 100,
+        kcal: Math.round(m.kcal / p),
+        pro: m.pro / p,
+        carbs: m.carbs / p,
+        fat: m.fat / p,
+        fiber: (m.fiber || 0) / p,
+        sodium: (m.sodium || 0) / p,
+        potassium: (m.potassium || 0) / p,
+        vitC: (m.vitC || 0) / p,
+        vitD: (m.vitD || 0) / p,
+        calcium: (m.calcium || 0) / p,
+        iron: (m.iron || 0) / p
+      };
+      openQtyModal(baseFood, p, idx, m.slot);
+    }
+
+    function repeatMeal(idx) {
+      const m = state.meals[idx];
+      state.meals.push({ ...m, id: Date.now() });
+      renderDiary();
+      showToast("Repeated " + m.name + "!");
+    }
+
+    function addWater() {
+      state.waterMl += 250;
+      renderDiary();
+      showToast("+250ml Hydration logged!");
+    }
+
+    function renderSearchResults() {
+      const q = (document.getElementById("food-search-input").value || "").toLowerCase().trim();
+      const favBtn = document.getElementById("filter-btn-favs");
+      const allBtn = document.getElementById("filter-btn-all");
+      if (favBtn && allBtn) {
+        favBtn.className = state.searchFilter === "favs"
+          ? "px-3 py-1 rounded-full bg-primary text-white text-[11px] font-semibold shrink-0"
+          : "px-3 py-1 rounded-full bg-surface-container text-on-surface-variant text-[11px] font-semibold shrink-0";
+        allBtn.className = state.searchFilter === "all"
+          ? "px-3 py-1 rounded-full bg-primary text-white text-[11px] font-semibold shrink-0"
+          : "px-3 py-1 rounded-full bg-surface-container text-on-surface-variant text-[11px] font-semibold shrink-0";
+        favBtn.textContent = `★ Favourites (${state.favoriteIds.length})`;
+      }
+      const filtered = catalog.filter(f => {
+        if (state.searchFilter === "favs" && !state.favoriteIds.includes(f.id)) return false;
+        return !q || f.name.toLowerCase().includes(q) || (f.barcode && f.barcode.includes(q));
+      });
+      document.getElementById("search-results-list").innerHTML = filtered.map(f => {
+        const isFav = state.favoriteIds.includes(f.id);
+        return `
+        <div onclick="logFromSearch('${f.id}')" class="bg-surface-container-lowest p-3 rounded-xl shadow-sm flex items-center justify-between cursor-pointer hover:ring-1 hover:ring-primary gap-2.5">
+          <div class="flex items-center gap-2.5 min-w-0 flex-1">
+            <img src="${f.imageUrl || ''}" onerror="this.onerror=null;this.src='data:image/svg+xml,<svg xmlns=%22http://www.w3.org/2000/svg%22 viewBox=%220 0 40 40%22><rect width=%2240%22 height=%2240%22 fill=%22%23e2e7ff%22/><text x=%2250%25%22 y=%2255%25%22 dominant-baseline=%22middle%22 text-anchor=%22middle%22 font-family=%22sans-serif%22 font-size=%2216%22 font-weight=%22bold%22 fill=%22%23006948%22>${encodeURIComponent(f.name.slice(0,2).toUpperCase())}</text></svg>'" class="w-12 h-12 rounded-xl object-cover bg-surface-container shrink-0" />
+            <div class="min-w-0 flex-1">
+              <div class="font-bold text-sm truncate">${f.name}</div>
+              <div class="text-[11px] text-on-surface-variant truncate">${f.source} • 1 portion = ${f.baseGrams}g ${f.barcode ? "• EAN " + f.barcode : ""}</div>
+              <div class="text-xs text-primary font-semibold mt-0.5 truncate">P: ${f.pro}g • C: ${f.carbs}g • F: ${f.fat}g • ${f.kcal} kcal</div>
+            </div>
+          </div>
+          <div class="flex items-center gap-1 shrink-0">
+            <button onclick="event.stopPropagation(); window.open('https://www.google.com/search?tbm=isch&q=' + encodeURIComponent('${f.name} food'), '_blank')" title="Search photos via Google" class="p-1.5 rounded-lg bg-surface-container text-on-surface-variant hover:text-primary text-xs">
+              <span class="material-symbols-outlined text-[18px]">add_a_photo</span>
+            </button>
+            <button onclick="event.stopPropagation(); toggleFavorite('${f.id}')" title="Toggle Favourite" class="px-2 py-1.5 rounded-lg ${isFav ? 'bg-secondary-fixed text-secondary' : 'bg-surface-container text-on-surface-variant'} text-xs font-bold">
+              ${isFav ? "★" : "☆"}
+            </button>
+            <button onclick="event.stopPropagation(); logFromSearch('${f.id}')" class="px-2.5 py-1.5 rounded-lg bg-primary text-white text-xs font-bold">
+              Log
+            </button>
+          </div>
+        </div>
+      `}).join("");
+    }
+
+
+
+    async function lookupLiveOpenFoodFacts() {
+      const q = document.getElementById("food-search-input").value.trim();
+      if (!q) return;
+      showToast("Querying Open Food Facts...");
+      try {
+        if (/^\d{8,14}$/.test(q)) {
+          const res = await fetch(`https://world.openfoodfacts.org/api/v2/product/${q}.json`);
+          const data = await res.json();
+          if (data.status === 1 && data.product) {
+            const p = data.product;
+            const n = p.nutriments || {};
+            catalog.unshift({
+              id: "off_" + q,
+              name: p.product_name || ("Barcode " + q),
+              source: "Open Food Facts Live",
+              barcode: q,
+              serving: p.serving_size || "100g",
+              baseGrams: 100,
+              kcal: Math.round(n["energy-kcal_100g"] || 0),
+              pro: Math.round(n.proteins_100g || 0),
+              carbs: Math.round(n.carbohydrates_100g || 0),
+              fat: Math.round(n.fat_100g || 0),
+              fiber: Math.round(n.fiber_100g || 0),
+              sodium: 0, potassium: 0, vitC: 0, vitD: 0, calcium: 0, iron: 0
+            });
+            renderSearchResults();
+            showToast("Found live barcode product!");
+          }
+        }
+      } catch (e) {
+        showToast("Using local verified database");
+      }
+    }
+
+    function logFromSearch(id, preferredSlot = "") {
+      const f = catalog.find(x => x.id === id);
+      if (!f) return;
+      openQtyModal(f, 1.0, null, preferredSlot);
+    }
+
+    function renderRecipes() {
+      const container = document.getElementById("recipes-list");
+      if (!container) return;
+      if (!state.recipes || state.recipes.length === 0) {
+        container.innerHTML = `
+          <div class="bg-surface-container-lowest p-6 rounded-2xl text-center space-y-2">
+            <span class="material-symbols-outlined text-3xl text-primary">restaurant_menu</span>
+            <div class="font-bold text-sm">No Custom Recipes Yet</div>
+            <div class="text-xs text-on-surface-variant max-w-xs mx-auto">Create batch meal preps, homemade meals, or family recipes. NutriTrack automatically calculates calories and macros.</div>
+          </div>
+        `;
+        return;
+      }
+      container.innerHTML = state.recipes.map((r, idx) => `
+        <div class="bg-surface-container-lowest p-4 rounded-2xl shadow-sm space-y-2.5">
+          <div class="flex items-center justify-between">
+            <div>
+              <span class="text-[10px] px-2 py-0.5 rounded-full bg-secondary-fixed text-secondary font-bold">${r.servings} Portions Batch (${r.baseGrams}g/portion)</span>
+              <div class="font-bold text-sm mt-1">${r.name}</div>
+            </div>
+            <div class="text-right">
+              <div class="text-lg font-bold text-primary">${r.kcal}</div>
+              <div class="text-[10px] text-on-surface-variant">kcal / portion</div>
+            </div>
+          </div>
+          <div class="text-xs text-on-surface-variant">${r.ingredients.join(" • ")}</div>
+          <div class="flex gap-1.5 pt-1">
+            <button onclick="openRecipeQtyModal(${idx})" class="flex-1 py-1.5 rounded-lg bg-primary text-white text-xs font-semibold">Portion Out (Grams or Portions)</button>
+            <button onclick="recipeToShopping(${idx})" class="px-3 py-1.5 rounded-lg bg-surface-container-high text-xs font-semibold" title="Add to Shopping List">+ Shopping List</button>
+          </div>
+        </div>
+      `).join("");
+    }
+
+    function openRecipeQtyModal(idx) {
+      const r = state.recipes[idx];
+      openQtyModal({
+        id: "rec_" + r.id,
+        name: r.name,
+        baseGrams: r.baseGrams || 350,
+        kcal: r.kcal,
+        pro: r.pro,
+        carbs: r.carbs,
+        fat: r.fat,
+        fiber: r.fiber,
+        sodium: r.sodium,
+        potassium: r.potassium,
+        vitC: r.vitC,
+        vitD: r.vitD,
+        calcium: r.calcium,
+        iron: r.iron
+      }, 1.0, null, "Dinner");
+    }
+
+    function recipeToShopping(idx) {
+      const r = state.recipes[idx];
+      r.ingredients.forEach(ing => {
+        state.shopping.unshift({ id: "s_" + Math.random(), name: ing, qty: "1 batch", checked: false, from: r.name });
+      });
+      showToast(`Added ${r.ingredients.length} ingredients to Shopping List!`);
+    }
+
+    function renderShopping() {
+      const active = state.shopping.filter(i => !i.checked);
+      const checked = state.shopping.filter(i => i.checked);
+
+      let html = "";
+      if (active.length === 0 && checked.length === 0) {
+        html = `<div class="text-xs text-on-surface-variant text-center py-6 bg-surface-container-lowest rounded-xl">Your shopping checklist is empty. Add grocery items or import from meal prep recipes above.</div>`;
+      } else {
+        if (active.length > 0) {
+          html += '<div class="space-y-2">';
+          html += active.map(item => {
+            const idx = state.shopping.indexOf(item);
+            return `
+              <div onclick="toggleShopping(${idx})" class="bg-surface-container-lowest p-3 rounded-xl shadow-sm flex items-center justify-between cursor-pointer hover:ring-1 hover:ring-primary">
+                <div class="flex items-center gap-2.5">
+                  <input type="checkbox" class="accent-emerald-700 w-4 h-4 cursor-pointer" />
+                  <div>
+                    <div class="text-xs font-bold text-on-surface">${item.name}</div>
+                    <div class="text-[10px] text-on-surface-variant">${item.qty} ${item.from ? "• From: " + item.from : ""}</div>
+                  </div>
+                </div>
+                <button onclick="event.stopPropagation(); removeShopping(${idx})" class="text-outline hover:text-error">
+                  <span class="material-symbols-outlined text-[16px]">delete</span>
+                </button>
+              </div>
+            `;
+          }).join("");
+          html += '</div>';
+        } else {
+          html += `<div class="text-xs text-on-surface-variant text-center py-3 bg-surface-container-lowest rounded-xl">All active grocery items have been checked!</div>`;
+        }
+
+        // Distinct Section at Bottom for Checked Items
+        if (checked.length > 0) {
+          html += `
+            <div class="mt-4 pt-3 border-t border-surface-container space-y-2">
+              <div class="flex items-center justify-between px-1">
+                <span class="text-xs font-bold text-on-surface-variant flex items-center gap-1">
+                  <span class="material-symbols-outlined text-[16px] text-primary">check_circle</span>
+                  Completed / In Cart (${checked.length})
+                </span>
+                <button onclick="clearCheckedShopping()" class="text-[11px] text-primary font-semibold hover:underline">Clear Checked</button>
+              </div>
+              <div class="space-y-1.5 opacity-80">
+                ${checked.map(item => {
+                  const idx = state.shopping.indexOf(item);
+                  return `
+                    <div onclick="toggleShopping(${idx})" class="bg-surface-container-low p-2.5 rounded-xl flex items-center justify-between cursor-pointer">
+                      <div class="flex items-center gap-2.5">
+                        <input type="checkbox" checked class="accent-emerald-700 w-4 h-4 cursor-pointer" />
+                        <div>
+                          <div class="text-xs font-medium line-through text-on-surface-variant">${item.name}</div>
+                          <div class="text-[10px] text-on-surface-variant">${item.qty}</div>
+                        </div>
+                      </div>
+                      <span class="text-[10px] bg-primary-fixed text-on-primary-fixed font-semibold px-2 py-0.5 rounded-full">In Cart</span>
+                    </div>
+                  `;
+                }).join("")}
+              </div>
+            </div>
+          `;
+        }
+      }
+      document.getElementById("shopping-list-container").innerHTML = html;
+    }
+
+    function removeShopping(idx) {
+      state.shopping.splice(idx, 1);
+      renderShopping();
+    }
+
+    function calculateDynamicCalories() {
+      const b = state.biometrics;
+      const bmr = (10 * b.currentWeightKg) + (6.25 * b.heightCm) - (5 * b.ageYears) + (b.isFemale ? -161 : 5);
+      const maintenance = bmr * b.activityMultiplier;
+      const totalWeightDelta = b.targetWeightKg - b.currentWeightKg;
+      const totalCalorieAdjustment = totalWeightDelta * 7700;
+      const dailyAdjustment = totalCalorieAdjustment / (b.goalPeriodWeeks * 7);
+      const dynamicTarget = Math.min(5000, Math.max(1000, Math.round(maintenance + dailyAdjustment)));
+      return {
+        bmr: Math.round(bmr),
+        maintenance: Math.round(maintenance),
+        dailyAdjustment: Math.round(dailyAdjustment),
+        dynamicTarget
+      };
+    }
+
+    function renderSettings() {
+      const b = state.biometrics;
+      const calc = calculateDynamicCalories();
+      const elHeight = document.getElementById("bio-height");
+      if (!elHeight) return;
+      elHeight.textContent = b.heightCm;
+      document.getElementById("bio-age").textContent = b.ageYears;
+      document.getElementById("bio-gender").textContent = b.isFemale ? "F" : "M";
+      document.getElementById("bio-cur-weight").textContent = b.currentWeightKg.toFixed(1);
+      document.getElementById("bio-tgt-weight").textContent = b.targetWeightKg.toFixed(1);
+      document.getElementById("bio-weeks").textContent = b.goalPeriodWeeks;
+
+      document.getElementById("bio-bmr").textContent = calc.bmr.toLocaleString() + " kcal";
+      document.getElementById("bio-maintenance").textContent = calc.maintenance.toLocaleString() + " kcal";
+      document.getElementById("bio-adjustment").textContent = (calc.dailyAdjustment >= 0 ? "+" : "") + calc.dailyAdjustment.toLocaleString() + " kcal/day";
+      document.getElementById("bio-target-cal").textContent = calc.dynamicTarget.toLocaleString() + " kcal/day";
+
+      const hcLabel = document.getElementById("hc-weight-label");
+      if (hcLabel) hcLabel.textContent = b.currentWeightKg.toFixed(1) + " kg";
+
+      // Also update diary calorie target
+      const targetEl = document.getElementById("diary-target-kcal");
+      if (targetEl) targetEl.textContent = calc.dynamicTarget;
+    }
+
+    function simulateHealthConnectWeight(newWeight) {
+      state.biometrics.currentWeightKg = newWeight;
+      const calc = calculateDynamicCalories();
+      renderSettings();
+      renderDiary();
+      showToast(`Health Connect: New weight ${newWeight} kg recorded! Calorie target dynamically updated to ${calc.dynamicTarget} kcal.`);
+    }
+
+    function toggleShopping(idx) {
+      state.shopping[idx].checked = !state.shopping[idx].checked;
+      renderShopping();
+    }
+
+    function addShoppingItem() {
+      const name = document.getElementById("shop-item-name").value.trim();
+      const qty = document.getElementById("shop-item-qty").value.trim() || "1 unit";
+      if (!name) return;
+      state.shopping.unshift({ id: "s_" + Date.now(), name, qty, checked: false });
+      document.getElementById("shop-item-name").value = "";
+      renderShopping();
+    }
+
+    function clearCheckedShopping() {
+      state.shopping = state.shopping.filter(i => !i.checked);
+      renderShopping();
+    }
+
+    function promptChangeDriveEmail() {
+      const email = prompt("Enter Google Account email for Drive backups:", state.syncSettings?.googleDriveEmail || "emma.taylor@gmail.com");
+      if (email && email.trim()) {
+        if (!state.syncSettings) state.syncSettings = {};
+        state.syncSettings.googleDriveEmail = email.trim();
+        const display = document.getElementById("drive-email-display");
+        if (display) display.textContent = email.trim();
+        const status = document.getElementById("drive-sync-status");
+        if (status) status.textContent = `${email.trim()} • Google Drive AppData / NutriCore`;
+        showToast("Connected Google Drive: " + email.trim());
+      }
+    }
+
+    function downloadBackupJson() {
+      const blob = new Blob([JSON.stringify(state, null, 2)], { type: "application/json" });
+      const a = document.createElement("a");
+      a.href = URL.createObjectURL(blob);
+      a.download = "backup_latest.json";
+      a.click();
+      showToast("Exported backup_latest.json!");
+    }
+
+    function restoreBackupFile(event) {
+      const file = event.target.files[0];
+      if (!file) return;
+      const reader = new FileReader();
+      reader.onload = e => {
+        try {
+          const parsed = JSON.parse(e.target.result);
+          if (parsed.meals) state.meals = parsed.meals;
+          if (parsed.shopping) state.shopping = parsed.shopping;
+          renderAll();
+          showToast("Restored backup from JSON!");
+        } catch (_) {
+          showToast("Invalid JSON file");
+        }
+      };
+      reader.readAsText(file);
+    }
+
+    function renderFavoritesTab() {
+      const q = (document.getElementById("fav-search-input") ? document.getElementById("fav-search-input").value : "").toLowerCase().trim();
+      const favFoods = catalog.filter(f => state.favoriteIds.includes(f.id) && (!q || f.name.toLowerCase().includes(q) || f.source.toLowerCase().includes(q)));
+      const countEl = document.getElementById("fav-tab-count");
+      if (countEl) countEl.textContent = state.favoriteIds.length;
+
+      const container = document.getElementById("favorites-tab-list");
+      if (!container) return;
+
+      if (favFoods.length === 0) {
+        container.innerHTML = `
+          <div class="bg-surface-container-lowest p-6 rounded-2xl text-center space-y-2">
+            <span class="text-3xl text-amber-500">★</span>
+            <div class="font-bold text-sm">No favourites ${q ? "matching '" + q + "'" : "yet"}</div>
+            <div class="text-xs text-on-surface-variant">Tap the star icon on any food in Search or Diary to add it here.</div>
+            <button onclick="switchTab('search')" class="mt-2 px-4 py-2 rounded-full bg-primary text-white text-xs font-bold">Browse Foods</button>
+          </div>
+        `;
+        return;
+      }
+
+      container.innerHTML = favFoods.map(f => `
+        <div class="bg-surface-container-lowest p-3.5 rounded-2xl shadow-sm space-y-2.5">
+          <div class="flex items-center gap-3">
+            <img src="${f.imageUrl || ''}" onerror="this.onerror=null;this.src='data:image/svg+xml,<svg xmlns=%22http://www.w3.org/2000/svg%22 viewBox=%220 0 40 40%22><rect width=%2240%22 height=%2240%22 fill=%22%23e2e7ff%22/><text x=%2250%25%22 y=%2255%25%22 dominant-baseline=%22middle%22 text-anchor=%22middle%22 font-family=%22sans-serif%22 font-size=%2216%22 font-weight=%22bold%22 fill=%22%23006948%22>${encodeURIComponent(f.name.slice(0,2).toUpperCase())}</text></svg>'" class="w-13 h-13 rounded-xl object-cover bg-surface-container shrink-0" />
+            <div class="min-w-0 flex-1">
+              <div class="font-bold text-sm truncate">${f.name}</div>
+              <div class="text-[11px] text-on-surface-variant truncate">${f.source} • ${f.serving}</div>
+              <div class="text-xs text-primary font-semibold mt-0.5">P: ${f.pro}g • C: ${f.carbs}g • F: ${f.fat}g • ${f.kcal} kcal</div>
+            </div>
+            <button onclick="toggleFavorite('${f.id}')" title="Remove Favourite" class="w-11 h-11 rounded-full bg-surface-container-low text-amber-500 flex items-center justify-center text-base font-bold shrink-0">
+              ★
+            </button>
+          </div>
+
+          <div class="flex gap-2 pt-1 border-t border-surface-container">
+            <button onclick="addShoppingFromFood('${f.id}')" class="flex-1 h-10 rounded-full border border-surface-container-high flex items-center justify-center gap-1.5 text-xs font-semibold hover:bg-surface-container">
+              <span class="material-symbols-outlined text-[16px]">add_shopping_cart</span>
+              <span>+ Shopping</span>
+            </button>
+            <button onclick="openQtyModal(catalog.find(x => x.id === '${f.id}'))" class="flex-1 h-10 rounded-full bg-primary text-white flex items-center justify-center gap-1.5 text-xs font-bold hover:bg-primary-container">
+              <span class="material-symbols-outlined text-[16px]">add</span>
+              <span>Log Meal</span>
+            </button>
+          </div>
+        </div>
+      `).join("");
+    }
+
+    function addShoppingFromFood(foodId) {
+      const f = catalog.find(x => x.id === foodId);
+      if (!f) return;
+      state.shopping.unshift({ id: "s_" + Date.now(), name: f.name, qty: f.serving || "1 portion", checked: false });
+      renderShopping();
+      showToast(`Added ${f.name} to Shopping List!`);
+    }
+
+    function renderUserProfile() {
+      const u = state.userProfile;
+      const b = state.biometrics;
+      const calc = calculateDynamicCalories();
+
+      // Top bar avatar
+      const topAvatar = document.getElementById("topbar-avatar");
+      if (topAvatar) topAvatar.textContent = u.avatarInitials;
+
+      // Settings screen profile header card
+      const setAvatar = document.getElementById("settings-profile-avatar");
+      if (setAvatar) setAvatar.textContent = u.avatarInitials || "ME";
+      const setName = document.getElementById("settings-profile-name");
+      if (setName) setName.textContent = u.name || "Set Up Your Profile";
+      const setEmail = document.getElementById("settings-profile-email");
+      if (setEmail) setEmail.textContent = u.email || "Tap to customize goals & biometrics";
+      const setBadge = document.getElementById("settings-profile-weight-badge");
+      if (setBadge) setBadge.textContent = `${b.currentWeightKg.toFixed(1)} kg • ${calc.dynamicTarget} kcal`;
+
+      const topAvatar = document.getElementById("topbar-avatar");
+      if (topAvatar) topAvatar.textContent = u.avatarInitials || "ME";
+
+      // Profile modal elements
+      const mAvatar = document.getElementById("modal-prof-avatar");
+      if (mAvatar) mAvatar.textContent = u.avatarInitials || "ME";
+      const mName = document.getElementById("modal-prof-name");
+      if (mName) mName.textContent = u.name || "Your Profile";
+      const mEmail = document.getElementById("modal-prof-email");
+      if (mEmail) mEmail.textContent = u.email || "Personalize your nutrition journey";
+      const mBio = document.getElementById("modal-prof-bio");
+      if (mBio) mBio.textContent = u.bio;
+
+      const mHcWeight = document.getElementById("modal-prof-hc-weight");
+      if (mHcWeight) mHcWeight.textContent = b.currentWeightKg.toFixed(1) + " kg";
+      const mHeightAge = document.getElementById("modal-prof-height-age");
+      if (mHeightAge) mHeightAge.textContent = `${b.heightCm} cm • ${b.ageYears} yrs • ${b.isFemale ? "Female" : "Male"}`;
+      const mCurWeight = document.getElementById("modal-prof-cur-weight");
+      if (mCurWeight) mCurWeight.textContent = b.currentWeightKg.toFixed(1) + " kg";
+
+      const bmi = (b.currentWeightKg / Math.pow(b.heightCm / 100, 2)).toFixed(1);
+      const bmiCategory = bmi < 18.5 ? "Underweight" : bmi < 25 ? "Healthy" : bmi < 30 ? "Overweight" : "Obese";
+      const mBmi = document.getElementById("modal-prof-bmi");
+      if (mBmi) mBmi.textContent = `BMI ${bmi} (${bmiCategory})`;
+
+      const mBmr = document.getElementById("modal-prof-bmr");
+      if (mBmr) mBmr.textContent = calc.bmr.toLocaleString() + " kcal";
+      const mTdee = document.getElementById("modal-prof-tdee");
+      if (mTdee) mTdee.textContent = calc.maintenance.toLocaleString() + " kcal";
+      const mTarget = document.getElementById("modal-prof-target-cal");
+      if (mTarget) mTarget.textContent = calc.dynamicTarget.toLocaleString() + " kcal";
+
+      const mGoalSub = document.getElementById("modal-prof-goal-sub");
+      if (mGoalSub) mGoalSub.textContent = `Target: ${b.targetWeightKg.toFixed(1)} kg over ${b.goalPeriodWeeks} weeks`;
+      const pace = ((b.targetWeightKg - b.currentWeightKg) / b.goalPeriodWeeks).toFixed(2);
+      const mPace = document.getElementById("modal-prof-pace-badge");
+      if (mPace) mPace.textContent = `${pace > 0 ? "+" : ""}${pace} kg/wk`;
+
+      const mChips = document.getElementById("modal-prof-diet-chips");
+      if (mChips) {
+        mChips.innerHTML = u.dietaryPreferences.map(p => `
+          <span class="text-[11px] px-2.5 py-0.5 rounded-full bg-primary/10 text-primary font-semibold">${p}</span>
+        `).join("");
+      }
+
+      const mAllergens = document.getElementById("modal-prof-allergen-chips");
+      if (mAllergens) {
+        mAllergens.innerHTML = u.allergens.map(a => `
+          <span class="text-[11px] px-2.5 py-0.5 rounded-full bg-amber-500/10 text-amber-700 font-semibold flex items-center gap-1">
+            <span class="material-symbols-outlined text-[13px]">warning</span>${a}
+          </span>
+        `).join("");
+      }
+
+      const mHist = document.getElementById("modal-prof-weight-history");
+      if (mHist) {
+        if (!u.weightHistory || u.weightHistory.length === 0) {
+          mHist.innerHTML = `<div class="text-xs text-on-surface-variant italic py-2 text-center">No weight check-ins logged yet. Tap + Log Weight above to add one.</div>`;
+        } else {
+          mHist.innerHTML = u.weightHistory.map((w, idx) => {
+            const prev = u.weightHistory[idx + 1];
+            const diff = prev ? (w.weight - prev.weight).toFixed(1) : null;
+            return `
+            <div class="p-2.5 rounded-xl bg-surface-container-low flex items-center justify-between text-xs">
+              <div>
+                <div class="font-bold">${w.date}</div>
+                <div class="text-[11px] text-on-surface-variant">${w.source} • ${w.note}</div>
+              </div>
+              <div class="flex items-center gap-2">
+                ${diff !== null ? `<span class="text-[11px] font-bold ${diff <= 0 ? 'text-primary' : 'text-amber-600'}">${diff > 0 ? '+' : ''}${diff} kg</span>` : ''}
+                <span class="font-bold text-sm">${w.weight.toFixed(1)} kg</span>
+              </div>
+            </div>
+          `}).join("");
+        }
+      }
+    }
+
+    function openUserProfileModal() {
+      renderUserProfile();
+      document.getElementById("user-profile-modal").classList.remove("hidden");
+    }
+
+    function closeUserProfileModal() {
+      document.getElementById("user-profile-modal").classList.add("hidden");
+    }
+
+    function openEditProfileModal() {
+      const u = state.userProfile;
+      const b = state.biometrics;
+      document.getElementById("edit-name").value = u.name;
+      document.getElementById("edit-email").value = u.email;
+      document.getElementById("edit-bio").value = u.bio;
+      document.getElementById("edit-age").value = b.ageYears;
+      document.getElementById("edit-height").value = b.heightCm;
+      document.getElementById("edit-weight").value = b.currentWeightKg;
+      document.getElementById("edit-target-weight").value = b.targetWeightKg;
+      document.getElementById("edit-weeks").value = b.goalPeriodWeeks;
+      document.getElementById("edit-sex").value = b.isFemale ? "female" : "male";
+      document.getElementById("edit-activity").value = b.activityMultiplier.toString();
+      calcEditProfilePreview();
+      document.getElementById("edit-profile-dialog").classList.remove("hidden");
+    }
+
+    function closeEditProfileModal() {
+      document.getElementById("edit-profile-dialog").classList.add("hidden");
+    }
+
+    function calcEditProfilePreview() {
+      const w = parseFloat(document.getElementById("edit-weight").value) || 60;
+      const h = parseFloat(document.getElementById("edit-height").value) || 165;
+      const a = parseInt(document.getElementById("edit-age").value) || 25;
+      const isFem = document.getElementById("edit-sex").value === "female";
+      const act = parseFloat(document.getElementById("edit-activity").value) || 1.375;
+      const tw = parseFloat(document.getElementById("edit-target-weight").value) || w;
+      const wks = parseInt(document.getElementById("edit-weeks").value) || 12;
+
+      const sexOffset = isFem ? -161 : 5;
+      const bmr = Math.round(10 * w + 6.25 * h - 5 * a + sexOffset);
+      const maint = Math.round(bmr * act);
+      const days = Math.max(1, wks * 7);
+      const adj = Math.round(((tw - w) * 7700) / days);
+      const target = Math.max(1000, Math.min(5000, maint + adj));
+
+      const elText = document.getElementById("edit-preview-text");
+      if (elText) elText.textContent = `BMR: ${bmr.toLocaleString()} kcal • TDEE: ${maint.toLocaleString()} kcal`;
+      const elTgt = document.getElementById("edit-preview-target");
+      if (elTgt) elTgt.textContent = `New Target: ${target.toLocaleString()} kcal/day`;
+    }
+
+    function saveUserProfile() {
+      const name = document.getElementById("edit-name").value.trim() || state.userProfile.name;
+      const email = document.getElementById("edit-email").value.trim() || state.userProfile.email;
+      const bio = document.getElementById("edit-bio").value.trim();
+      const age = parseInt(document.getElementById("edit-age").value) || state.biometrics.ageYears;
+      const height = parseFloat(document.getElementById("edit-height").value) || state.biometrics.heightCm;
+      const weight = parseFloat(document.getElementById("edit-weight").value) || state.biometrics.currentWeightKg;
+      const targetWeight = parseFloat(document.getElementById("edit-target-weight").value) || state.biometrics.targetWeightKg;
+      const weeks = parseInt(document.getElementById("edit-weeks").value) || state.biometrics.goalPeriodWeeks;
+      const isFemale = document.getElementById("edit-sex").value === "female";
+      const act = parseFloat(document.getElementById("edit-activity").value) || state.biometrics.activityMultiplier;
+
+      state.userProfile.name = name;
+      state.userProfile.email = email;
+      state.userProfile.bio = bio;
+      state.userProfile.avatarInitials = name.split(" ").map(w => w[0]).join("").toUpperCase().slice(0, 2) || "ET";
+
+      state.biometrics.ageYears = age;
+      state.biometrics.heightCm = height;
+      state.biometrics.currentWeightKg = weight;
+      state.biometrics.targetWeightKg = targetWeight;
+      state.biometrics.goalPeriodWeeks = weeks;
+      state.biometrics.isFemale = isFemale;
+      state.biometrics.activityMultiplier = act;
+
+      closeEditProfileModal();
+      renderAll();
+      showToast("Profile & dynamic targets updated!");
+    }
+
+    function openRecordWeightModal() {
+      document.getElementById("rec-weight-input").value = state.biometrics.currentWeightKg;
+      document.getElementById("record-weight-dialog").classList.remove("hidden");
+    }
+
+    function closeRecordWeightModal() {
+      document.getElementById("record-weight-dialog").classList.add("hidden");
+    }
+
+    function confirmRecordWeight() {
+      const val = parseFloat(document.getElementById("rec-weight-input").value);
+      if (!val || isNaN(val)) return;
+      const src = document.getElementById("rec-weight-source").value;
+      const rounded = Math.round(val * 10) / 10;
+      state.biometrics.currentWeightKg = rounded;
+      state.userProfile.weightHistory.unshift({
+        date: new Date().toISOString().slice(0, 10),
+        weight: rounded,
+        source: src,
+        note: src.includes("Health Connect") ? "Auto scale sync" : "Manual reading"
+      });
+      closeRecordWeightModal();
+      const calc = calculateDynamicCalories();
+      renderAll();
+      showToast(`Logged ${rounded} kg! Calorie target updated to ${calc.dynamicTarget} kcal.`);
+    }
+
+    function syncHealthConnectWeight() {
+      const cur = state.biometrics.currentWeightKg;
+      state.userProfile.weightHistory.unshift({
+        date: new Date().toISOString().slice(0, 10),
+        weight: cur,
+        source: "Health Connect",
+        note: "Background sync"
+      });
+      renderAll();
+      showToast(`Health Connect synced ${cur} kg!`);
+    }
+
+    function renderAll() {
+      renderDiary();
+      renderFavoritesTab();
+      renderSearchResults();
+      renderRecipes();
+      renderShopping();
+      renderSettings();
+      renderUserProfile();
+    }
+
+    renderAll();
+  </script>
+</body>
+</html>

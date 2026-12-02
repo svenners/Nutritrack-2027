@@ -1,0 +1,645 @@
+package com.nutritrack.app.ui.components
+
+import android.Manifest
+import android.content.Context
+import android.content.pm.PackageManager
+import android.graphics.Bitmap
+import android.graphics.ImageDecoder
+import android.net.Uri
+import android.os.Build
+import android.provider.MediaStore
+import android.view.ViewGroup
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
+import androidx.annotation.OptIn
+import androidx.camera.core.Camera
+import androidx.camera.core.CameraSelector
+import androidx.camera.core.ExperimentalGetImage
+import androidx.camera.core.ImageAnalysis
+import androidx.camera.core.ImageProxy
+import androidx.camera.core.Preview
+import androidx.camera.lifecycle.ProcessCameraProvider
+import androidx.camera.view.PreviewView
+import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.foundation.background
+import androidx.compose.foundation.border
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.CameraAlt
+import androidx.compose.material.icons.filled.DocumentScanner
+import androidx.compose.material.icons.filled.FlashOff
+import androidx.compose.material.icons.filled.FlashOn
+import androidx.compose.material.icons.filled.FlipCameraIos
+import androidx.compose.material.icons.filled.PhotoLibrary
+import androidx.compose.material.icons.filled.QrCodeScanner
+import androidx.compose.material3.Button
+import androidx.compose.material3.ButtonDefaults
+import androidx.compose.material3.CircularProgressIndicator
+import androidx.compose.material3.Icon
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedButton
+import androidx.compose.material3.Surface
+import androidx.compose.material3.Text
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.rememberUpdatedState
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
+import androidx.compose.ui.viewinterop.AndroidView
+import androidx.core.content.ContextCompat
+import androidx.lifecycle.compose.LocalLifecycleOwner
+import com.google.mlkit.vision.barcode.BarcodeScannerOptions
+import com.google.mlkit.vision.barcode.BarcodeScanning
+import com.google.mlkit.vision.barcode.common.Barcode
+import com.google.mlkit.vision.common.InputImage
+import com.google.mlkit.vision.text.TextRecognition
+import com.google.mlkit.vision.text.latin.TextRecognizerOptions
+import com.nutritrack.app.data.FoodItem
+import com.nutritrack.app.data.NutritionLabelOcrParser
+import com.nutritrack.app.ui.screens.SearchTabMode
+import com.nutritrack.app.ui.theme.PrimaryFixedMint
+import com.nutritrack.app.ui.theme.SecondaryFixedPeach
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
+import java.util.concurrent.Executors
+
+@Composable
+fun CameraScannerView(
+    modifier: Modifier = Modifier,
+    mode: SearchTabMode,
+    onBarcodeScanned: (String) -> Unit,
+    onNutritionLabelScanned: (FoodItem) -> Unit,
+    onStatusMessage: (String) -> Unit = {}
+) {
+    val context = LocalContext.current
+    val lifecycleOwner = LocalLifecycleOwner.current
+    val coroutineScope = rememberCoroutineScope()
+
+    // Keep updated state references so CameraX frame analyzer always sees current values
+    val currentMode by rememberUpdatedState(mode)
+    val currentOnBarcodeScanned by rememberUpdatedState(onBarcodeScanned)
+    val currentOnNutritionLabelScanned by rememberUpdatedState(onNutritionLabelScanned)
+    val currentOnStatusMessage by rememberUpdatedState(onStatusMessage)
+
+    var hasCameraPermission by remember {
+        mutableStateOf(
+            ContextCompat.checkSelfPermission(context, Manifest.permission.CAMERA) == PackageManager.PERMISSION_GRANTED
+        )
+    }
+
+    val permissionLauncher = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.RequestPermission()
+    ) { granted ->
+        hasCameraPermission = granted
+        if (granted) {
+            currentOnStatusMessage("Camera permission granted!")
+        } else {
+            currentOnStatusMessage("Camera permission denied. You can still pick photos or enter codes.")
+        }
+    }
+
+    // Auto-request camera permission if not yet granted
+    LaunchedEffect(Unit) {
+        if (!hasCameraPermission) {
+            permissionLauncher.launch(Manifest.permission.CAMERA)
+        }
+    }
+
+    var torchOn by remember { mutableStateOf(false) }
+    var useFrontCamera by remember { mutableStateOf(false) }
+    var activeCamera by remember { mutableStateOf<Camera?>(null) }
+    var isProcessing by remember { mutableStateOf(false) }
+    var lastScannedCode by remember { mutableStateOf<String?>(null) }
+    var lastScannedTimestamp by remember { mutableStateOf(0L) }
+    var ocrScanFeedback by remember { mutableStateOf<String?>(null) }
+
+    // ML Kit Clients with comprehensive retail barcode support (EAN-13, EAN-8, UPC-A, UPC-E, QR, Code-128, etc.)
+    val barcodeScanner = remember {
+        val options = BarcodeScannerOptions.Builder()
+            .setBarcodeFormats(Barcode.FORMAT_ALL_FORMATS)
+            .build()
+        BarcodeScanning.getClient(options)
+    }
+    val textRecognizer = remember { TextRecognition.getClient(TextRecognizerOptions.DEFAULT_OPTIONS) }
+    val cameraExecutor = remember { Executors.newSingleThreadExecutor() }
+
+    DisposableEffect(Unit) {
+        onDispose {
+            cameraExecutor.shutdown()
+            barcodeScanner.close()
+            textRecognizer.close()
+        }
+    }
+
+    // PreviewView with COMPATIBLE texture mode to prevent black viewport artifacts in Compose
+    val previewView = remember {
+        PreviewView(context).apply {
+            layoutParams = ViewGroup.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT,
+                ViewGroup.LayoutParams.MATCH_PARENT
+            )
+            scaleType = PreviewView.ScaleType.FILL_CENTER
+            implementationMode = PreviewView.ImplementationMode.COMPATIBLE
+        }
+    }
+
+    // Bind and rebind CameraX whenever permission is confirmed or front/back camera is toggled
+    LaunchedEffect(lifecycleOwner, hasCameraPermission, useFrontCamera) {
+        if (!hasCameraPermission) return@LaunchedEffect
+
+        val cameraProvider = withContext(Dispatchers.IO) {
+            ProcessCameraProvider.getInstance(context).get()
+        }
+
+        val preview = Preview.Builder().build().also {
+            it.setSurfaceProvider(previewView.surfaceProvider)
+        }
+
+        val imageAnalysis = ImageAnalysis.Builder()
+            .setBackpressureStrategy(ImageAnalysis.STRATEGY_KEEP_ONLY_LATEST)
+            .build()
+
+        imageAnalysis.setAnalyzer(cameraExecutor) { imageProxy ->
+            val activeMode = currentMode
+            if (isProcessing) {
+                imageProxy.close()
+                return@setAnalyzer
+            }
+
+            processLiveFrame(
+                imageProxy = imageProxy,
+                mode = activeMode,
+                isPaused = isProcessing,
+                lastScannedCode = lastScannedCode,
+                barcodeScanner = barcodeScanner,
+                textRecognizer = textRecognizer,
+                onBarcodeFound = { code ->
+                    val now = System.currentTimeMillis()
+                    if (code != lastScannedCode || (now - lastScannedTimestamp > 2500)) {
+                        lastScannedCode = code
+                        lastScannedTimestamp = now
+                        coroutineScope.launch(Dispatchers.Main) {
+                            currentOnStatusMessage("Scanned barcode: $code")
+                            currentOnBarcodeScanned(code)
+                        }
+                    }
+                },
+                onNutritionFactsFound = { food ->
+                    val now = System.currentTimeMillis()
+                    if (now - lastScannedTimestamp > 2500) {
+                        lastScannedTimestamp = now
+                        coroutineScope.launch(Dispatchers.Main) {
+                            ocrScanFeedback = "Detected: ${food.calories} kcal • P:${food.proteinGrams.toInt()}g C:${food.carbsGrams.toInt()}g F:${food.fatGrams.toInt()}g"
+                            currentOnNutritionLabelScanned(food)
+                            delay(3000)
+                            ocrScanFeedback = null
+                        }
+                    }
+                }
+            )
+        }
+
+        val cameraSelector = if (useFrontCamera) {
+            CameraSelector.DEFAULT_FRONT_CAMERA
+        } else {
+            CameraSelector.DEFAULT_BACK_CAMERA
+        }
+
+        try {
+            cameraProvider.unbindAll()
+            val camera = cameraProvider.bindToLifecycle(
+                lifecycleOwner,
+                cameraSelector,
+                preview,
+                imageAnalysis
+            )
+            activeCamera = camera
+            try {
+                camera.cameraControl.enableTorch(torchOn)
+            } catch (_: Exception) {}
+        } catch (exc: Exception) {
+            exc.printStackTrace()
+        }
+    }
+
+    // Toggle torch state whenever user taps the torch button
+    LaunchedEffect(torchOn, activeCamera) {
+        try {
+            activeCamera?.cameraControl?.enableTorch(torchOn)
+        } catch (_: Exception) {}
+    }
+
+    DisposableEffect(lifecycleOwner) {
+        onDispose {
+            try {
+                val cameraProvider = ProcessCameraProvider.getInstance(context).get()
+                cameraProvider.unbindAll()
+            } catch (_: Exception) {}
+        }
+    }
+
+    // Gallery Photo Picker Launcher
+    val galleryLauncher = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.GetContent()
+    ) { uri: Uri? ->
+        if (uri != null) {
+            coroutineScope.launch {
+                isProcessing = true
+                currentOnStatusMessage("Analyzing photo...")
+                val bitmap = loadBitmapFromUri(context, uri)
+                if (bitmap != null) {
+                    processBitmapWithMlKit(
+                        bitmap = bitmap,
+                        mode = currentMode,
+                        barcodeScanner = barcodeScanner,
+                        textRecognizer = textRecognizer,
+                        onBarcodeFound = { code ->
+                            currentOnStatusMessage("Found barcode: $code")
+                            currentOnBarcodeScanned(code)
+                        },
+                        onLabelFound = { food ->
+                            currentOnStatusMessage("Parsed nutrition facts for ${food.name}!")
+                            currentOnNutritionLabelScanned(food)
+                        },
+                        onNotFound = { msg -> currentOnStatusMessage(msg) }
+                    )
+                } else {
+                    currentOnStatusMessage("Could not load selected photo.")
+                }
+                isProcessing = false
+            }
+        }
+    }
+
+    Box(
+        modifier = modifier
+            .fillMaxWidth()
+            .height(230.dp)
+            .clip(RoundedCornerShape(16.dp))
+            .background(Color(0xFF10141D))
+    ) {
+        if (!hasCameraPermission) {
+            // Camera Permission Needed State
+            Column(
+                modifier = Modifier
+                    .fillMaxSize()
+                    .padding(20.dp),
+                horizontalAlignment = Alignment.CenterHorizontally,
+                verticalArrangement = Arrangement.Center
+            ) {
+                Surface(
+                    modifier = Modifier.size(48.dp),
+                    shape = CircleShape,
+                    color = MaterialTheme.colorScheme.surfaceContainer
+                ) {
+                    Box(contentAlignment = Alignment.Center) {
+                        Icon(
+                            imageVector = Icons.Default.CameraAlt,
+                            contentDescription = null,
+                            tint = MaterialTheme.colorScheme.primary,
+                            modifier = Modifier.size(24.dp)
+                        )
+                    }
+                }
+                Spacer(modifier = Modifier.height(8.dp))
+                Text(
+                    text = "Live Scanner Camera",
+                    fontWeight = FontWeight.Bold,
+                    color = Color.White,
+                    fontSize = 14.sp
+                )
+                Text(
+                    text = "Scan barcodes (EAN-13, UPC) or live nutrition facts tables directly from food packages.",
+                    color = Color.LightGray,
+                    fontSize = 11.sp,
+                    textAlign = TextAlign.Center,
+                    modifier = Modifier.padding(vertical = 4.dp)
+                )
+                Row(
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    modifier = Modifier.padding(top = 8.dp)
+                ) {
+                    Button(
+                        onClick = { permissionLauncher.launch(Manifest.permission.CAMERA) },
+                        shape = RoundedCornerShape(10.dp)
+                    ) {
+                        Text("Enable Camera", fontSize = 12.sp)
+                    }
+                    OutlinedButton(
+                        onClick = { galleryLauncher.launch("image/*") },
+                        shape = RoundedCornerShape(10.dp),
+                        colors = ButtonDefaults.outlinedButtonColors(contentColor = Color.White)
+                    ) {
+                        Icon(Icons.Default.PhotoLibrary, contentDescription = null, modifier = Modifier.size(16.dp))
+                        Spacer(modifier = Modifier.width(4.dp))
+                        Text("Pick Photo", fontSize = 12.sp)
+                    }
+                }
+            }
+        } else {
+            // Live CameraX Preview
+            AndroidView(
+                modifier = Modifier.fillMaxSize(),
+                factory = { previewView }
+            )
+
+            // Scanning Reticle & Overlay Guidelines with laser aim line
+            Box(
+                modifier = Modifier
+                    .fillMaxSize()
+                    .padding(16.dp),
+                contentAlignment = Alignment.Center
+            ) {
+                Box(
+                    modifier = Modifier
+                        .size(width = 250.dp, height = 135.dp)
+                        .border(
+                            width = 2.dp,
+                            color = if (mode == SearchTabMode.BARCODE) PrimaryFixedMint.copy(alpha = 0.9f) else SecondaryFixedPeach.copy(alpha = 0.9f),
+                            shape = RoundedCornerShape(14.dp)
+                        ),
+                    contentAlignment = Alignment.Center
+                ) {
+                    // Center laser guide line for barcode alignment
+                    Box(
+                        modifier = Modifier
+                            .fillMaxWidth(0.85f)
+                            .height(1.5.dp)
+                            .background(
+                                if (mode == SearchTabMode.BARCODE) PrimaryFixedMint.copy(alpha = 0.6f) else SecondaryFixedPeach.copy(alpha = 0.6f)
+                            )
+                    )
+                }
+            }
+
+            // Top Status Bar Inside Camera Viewport
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(10.dp),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Surface(
+                    shape = CircleShape,
+                    color = Color.Black.copy(alpha = 0.65f)
+                ) {
+                    Row(
+                        modifier = Modifier.padding(horizontal = 10.dp, vertical = 6.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(6.dp)
+                    ) {
+                        Box(
+                            modifier = Modifier
+                                .size(8.dp)
+                                .clip(CircleShape)
+                                .background(if (mode == SearchTabMode.BARCODE) PrimaryFixedMint else SecondaryFixedPeach)
+                        )
+                        Text(
+                            text = if (mode == SearchTabMode.BARCODE) "Camera Barcode Scanner" else "Camera Nutrition Label OCR",
+                            fontSize = 11.sp,
+                            fontWeight = FontWeight.Bold,
+                            color = Color.White
+                        )
+                    }
+                }
+
+                // Controls: Torch, Camera Flip, Gallery Pick with accessible 44dp touch targets
+                Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                    Surface(
+                        modifier = Modifier
+                            .size(44.dp)
+                            .clip(CircleShape)
+                            .clickable {
+                                torchOn = !torchOn
+                            },
+                        shape = CircleShape,
+                        color = Color.Black.copy(alpha = 0.65f)
+                    ) {
+                        Box(contentAlignment = Alignment.Center) {
+                            Icon(
+                                imageVector = if (torchOn) Icons.Default.FlashOn else Icons.Default.FlashOff,
+                                contentDescription = "Toggle Flash",
+                                tint = if (torchOn) SecondaryFixedPeach else Color.White,
+                                modifier = Modifier.size(20.dp)
+                            )
+                        }
+                    }
+
+                    Surface(
+                        modifier = Modifier
+                            .size(44.dp)
+                            .clip(CircleShape)
+                            .clickable { useFrontCamera = !useFrontCamera },
+                        shape = CircleShape,
+                        color = Color.Black.copy(alpha = 0.65f)
+                    ) {
+                        Box(contentAlignment = Alignment.Center) {
+                            Icon(
+                                imageVector = Icons.Default.FlipCameraIos,
+                                contentDescription = "Flip Camera",
+                                tint = Color.White,
+                                modifier = Modifier.size(20.dp)
+                            )
+                        }
+                    }
+
+                    Surface(
+                        modifier = Modifier
+                            .size(44.dp)
+                            .clip(CircleShape)
+                            .clickable { galleryLauncher.launch("image/*") },
+                        shape = CircleShape,
+                        color = Color.Black.copy(alpha = 0.65f)
+                    ) {
+                        Box(contentAlignment = Alignment.Center) {
+                            Icon(
+                                imageVector = Icons.Default.PhotoLibrary,
+                                contentDescription = "Select from Gallery",
+                                tint = Color.White,
+                                modifier = Modifier.size(20.dp)
+                            )
+                        }
+                    }
+                }
+            }
+
+            // Bottom Real-time Feedback Banner
+            ocrScanFeedback?.let { feedback ->
+                Surface(
+                    modifier = Modifier
+                        .align(Alignment.BottomCenter)
+                        .padding(bottom = 10.dp, start = 14.dp, end = 14.dp),
+                    shape = RoundedCornerShape(10.dp),
+                    color = Color.Black.copy(alpha = 0.85f)
+                ) {
+                    Text(
+                        text = feedback,
+                        color = PrimaryFixedMint,
+                        fontSize = 11.sp,
+                        fontWeight = FontWeight.SemiBold,
+                        modifier = Modifier.padding(horizontal = 10.dp, vertical = 6.dp),
+                        textAlign = TextAlign.Center
+                    )
+                }
+            }
+
+            if (isProcessing) {
+                Box(
+                    modifier = Modifier
+                        .fillMaxSize()
+                        .background(Color.Black.copy(alpha = 0.5f)),
+                    contentAlignment = Alignment.Center
+                ) {
+                    CircularProgressIndicator(color = PrimaryFixedMint, modifier = Modifier.size(36.dp))
+                }
+            }
+        }
+    }
+}
+
+@OptIn(ExperimentalGetImage::class)
+private fun processLiveFrame(
+    imageProxy: ImageProxy,
+    mode: SearchTabMode,
+    isPaused: Boolean,
+    lastScannedCode: String?,
+    barcodeScanner: com.google.mlkit.vision.barcode.BarcodeScanner,
+    textRecognizer: com.google.mlkit.vision.text.TextRecognizer,
+    onBarcodeFound: (String) -> Unit,
+    onNutritionFactsFound: (FoodItem) -> Unit
+) {
+    val mediaImage = imageProxy.image
+    if (mediaImage == null || isPaused) {
+        imageProxy.close()
+        return
+    }
+
+    val inputImage = InputImage.fromMediaImage(mediaImage, imageProxy.imageInfo.rotationDegrees)
+
+    if (mode == SearchTabMode.BARCODE) {
+        barcodeScanner.process(inputImage)
+            .addOnSuccessListener { barcodes ->
+                val firstBarcode = barcodes.firstOrNull { !it.rawValue.isNullOrBlank() }
+                if (firstBarcode != null) {
+                    val raw = firstBarcode.rawValue!!
+                    if (raw != lastScannedCode) {
+                        onBarcodeFound(raw)
+                    }
+                }
+            }
+            .addOnCompleteListener {
+                imageProxy.close()
+            }
+    } else {
+        textRecognizer.process(inputImage)
+            .addOnSuccessListener { visionText ->
+                val text = visionText.text
+                if (text.isNotBlank()) {
+                    val lower = text.lowercase()
+                    if (lower.contains("calories") || lower.contains("nutrition") || lower.contains("protein") ||
+                        lower.contains("proteina") || lower.contains("fat") || lower.contains("energia") ||
+                        lower.contains("lipido") || lower.contains("hidratos") || lower.contains("gordura") ||
+                        lower.contains("sal") || lower.contains("glucide") || lower.contains("fett") ||
+                        lower.contains("brennwert") || lower.contains("quilocalori")
+                    ) {
+                        val parsed = NutritionLabelOcrParser.parseVisionText(visionText)
+                        if (parsed.calories > 0 || parsed.proteinGrams > 0.0 || parsed.carbsGrams > 0.0) {
+                            onNutritionFactsFound(parsed.toFoodItem())
+                        }
+                    }
+                }
+            }
+            .addOnCompleteListener {
+                imageProxy.close()
+            }
+    }
+}
+
+private suspend fun processBitmapWithMlKit(
+    bitmap: Bitmap,
+    mode: SearchTabMode,
+    barcodeScanner: com.google.mlkit.vision.barcode.BarcodeScanner,
+    textRecognizer: com.google.mlkit.vision.text.TextRecognizer,
+    onBarcodeFound: (String) -> Unit,
+    onLabelFound: (FoodItem) -> Unit,
+    onNotFound: (String) -> Unit
+) = withContext(Dispatchers.Default) {
+    val inputImage = InputImage.fromBitmap(bitmap, 0)
+    if (mode == SearchTabMode.BARCODE) {
+        barcodeScanner.process(inputImage)
+            .addOnSuccessListener { barcodes ->
+                val found = barcodes.firstOrNull { !it.rawValue.isNullOrBlank() }
+                if (found != null) {
+                    onBarcodeFound(found.rawValue!!)
+                } else {
+                    onNotFound("No barcode detected in selected image.")
+                }
+            }
+            .addOnFailureListener {
+                onNotFound("Could not scan barcode from image.")
+            }
+    } else {
+        textRecognizer.process(inputImage)
+            .addOnSuccessListener { visionText ->
+                val text = visionText.text
+                if (text.isNotBlank()) {
+                    val parsed = NutritionLabelOcrParser.parseVisionText(visionText)
+                    if (parsed.calories > 0 || parsed.proteinGrams > 0.0 || parsed.carbsGrams > 0.0 || parsed.fatGrams > 0.0) {
+                        onLabelFound(parsed.toFoodItem("Gallery Photo Label"))
+                    } else {
+                        onNotFound("Could not extract nutrition facts numbers from image.")
+                    }
+                } else {
+                    onNotFound("No legible text recognized in photo.")
+                }
+            }
+            .addOnFailureListener {
+                onNotFound("Text recognition failed on image.")
+            }
+    }
+}
+
+@Suppress("DEPRECATION")
+private fun loadBitmapFromUri(context: Context, uri: Uri): Bitmap? {
+    return try {
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) {
+            val source = ImageDecoder.createSource(context.contentResolver, uri)
+            ImageDecoder.decodeBitmap(source) { decoder, _, _ ->
+                decoder.isMutableRequired = true
+            }
+        } else {
+            MediaStore.Images.Media.getBitmap(context.contentResolver, uri)
+        }
+    } catch (_: Exception) {
+        null
+    }
+}

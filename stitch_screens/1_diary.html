@@ -1,0 +1,458 @@
+<!DOCTYPE html>
+
+<html lang="en"><head><meta charset="utf-8"/><meta content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no, viewport-fit=cover" name="viewport"/><meta content="mobile_tab" name="shell-type"/><link href="https://fonts.googleapis.com/css2?family=Material+Symbols+Outlined:opsz,wght,FILL,GRAD@20..48,100..700,0..1,-50..200" rel="stylesheet"/><link href="https://fonts.googleapis.com" rel="preconnect"/><link crossorigin="" href="https://fonts.gstatic.com" rel="preconnect"/><link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&amp;family=Plus+Jakarta+Sans:wght@400;500;600;700&amp;display=swap" rel="stylesheet"/>
+<link href="https://fonts.googleapis.com/css2?family=Material+Symbols+Outlined:wght,FILL@100..700,0..1&amp;display=swap" rel="stylesheet"/><style>@layer base{html,body{width:100vw;margin:0;padding:0;}body{overscroll-behavior:none;}.pb-safe{padding-bottom:env(safe-area-inset-bottom,0px);}.pt-safe{padding-top:env(safe-area-inset-top,0px);}main>:first-child{margin-top:0!important;}main>:last-child{margin-bottom:0!important;}}::-webkit-scrollbar{display:none;}</style><script src="https://cdn.tailwindcss.com"></script><script id="tailwind-config">tailwind.config = { darkMode: "class", theme: { extend: { "colors": { "on-primary": "#ffffff", "on-tertiary-fixed-variant": "#004395", "surface-container": "#eaedff", "surface-container-lowest": "#ffffff", "secondary-fixed": "#ffddb8", "tertiary": "#0058be", "outline-variant": "#bccac0", "secondary-container": "#fea619", "primary": "#006948", "on-surface-variant": "#3d4a42", "on-secondary": "#ffffff", "surface-variant": "#dae2fd", "inverse-primary": "#68dba9", "surface-tint": "#006c4a", "error": "#ba1a1a", "tertiary-container": "#2170e4", "on-error-container": "#93000a", "primary-fixed-dim": "#68dba9", "secondary": "#855300", "on-error": "#ffffff", "surface": "#faf8ff", "secondary-fixed-dim": "#ffb95f", "inverse-surface": "#283044", "surface-container-high": "#e2e7ff", "surface-container-highest": "#dae2fd", "on-primary-fixed-variant": "#005137", "on-secondary-fixed": "#2a1700", "surface-container-low": "#f2f3ff", "outline": "#6d7a72", "on-primary-fixed": "#002114", "primary-fixed": "#85f8c4", "surface-bright": "#faf8ff", "error-container": "#ffdad6", "tertiary-fixed": "#d8e2ff", "background": "#faf8ff", "on-tertiary": "#ffffff", "on-secondary-fixed-variant": "#653e00", "inverse-on-surface": "#eef0ff", "on-secondary-container": "#684000", "tertiary-fixed-dim": "#adc6ff", "on-tertiary-container": "#fefcff", "surface-dim": "#d2d9f4", "on-surface": "#131b2e", "primary-container": "#00855d", "on-tertiary-fixed": "#001a42", "on-background": "#131b2e", "on-primary-container": "#f5fff7" }, "borderRadius": { "DEFAULT": "0.25rem", "lg": "0.5rem", "xl": "0.75rem", "full": "9999px" }, "spacing": { "margin-mobile": "1rem", "space-xs": "0.25rem", "margin": "1.25rem", "space-xl": "2rem", "space-md": "1rem", "gutter": "1rem", "space-sm": "0.5rem", "gutter-mobile": "0.75rem", "space-lg": "1.5rem" }, "fontFamily": { "body-lg": ["Plus Jakarta Sans"], "body-md": ["Plus Jakarta Sans"], "headline-lg": ["Plus Jakarta Sans"], "label-md": ["Inter"], "metric-display": ["Plus Jakarta Sans"], "label-lg": ["Inter"], "headline-sm": ["Plus Jakarta Sans"], "body-sm": ["Plus Jakarta Sans"], "display-lg-mobile": ["Plus Jakarta Sans"], "headline-md": ["Plus Jakarta Sans"], "display-lg": ["Plus Jakarta Sans"], "label-sm": ["Inter"] }, "fontSize": { "body-lg": ["16px", { "lineHeight": "24px", "fontWeight": "400" }], "body-md": ["14px", { "lineHeight": "20px", "fontWeight": "400" }], "headline-lg": ["28px", { "lineHeight": "36px", "letterSpacing": "-0.015em", "fontWeight": "600" }], "label-md": ["12px", { "lineHeight": "16px", "letterSpacing": "0.02em", "fontWeight": "500" }], "metric-display": ["26px", { "lineHeight": "32px", "letterSpacing": "-0.02em", "fontWeight": "700" }], "label-lg": ["14px", { "lineHeight": "20px", "letterSpacing": "0.01em", "fontWeight": "600" }], "headline-sm": ["18px", { "lineHeight": "26px", "fontWeight": "600" }], "body-sm": ["12px", { "lineHeight": "18px", "fontWeight": "400" }], "display-lg-mobile": ["30px", { "lineHeight": "38px", "letterSpacing": "-0.02em", "fontWeight": "700" }], "headline-md": ["22px", { "lineHeight": "30px", "letterSpacing": "-0.01em", "fontWeight": "600" }], "display-lg": ["36px", { "lineHeight": "44px", "letterSpacing": "-0.02em", "fontWeight": "700" }], "label-sm": ["11px", { "lineHeight": "14px", "letterSpacing": "0.03em", "fontWeight": "600" }] } } } };</script><style>
+    body {
+      min-height: max(884px, 100dvh);
+    }
+  </style>
+  </head><body class="bg-surface font-body-md text-on-surface antialiased min-h-screen flex flex-col"><header class="fixed top-0 w-full z-50 pt-safe bg-surface/80 backdrop-blur-xl shadow-[0_1px_8px_rgba(0,0,0,0.04)]"><div class="h-16 px-margin-mobile flex items-center justify-between"><div class="flex items-center gap-space-sm"><img alt="NutriCore Logo" class="h-8 w-auto object-contain" src="https://lh3.googleusercontent.com/aida/AEtjO1USN6Ak1IksMtvkTJSDrpQVyqOKbxuMTG5UzqQKPM14RTI8wv3IZqsnu-PDXebU702FN9rVwKaVHAw_wRWqv6JAkqBv0cLvRXfOR8ksxAhqG-jfYG7vm4piMmiQfUgKv2cFi5X-VDJxBTS9pIybUrhgAueZbu3I8GAUKvYczOtpgo56G4OjFtKpcxTn4AhJZvrrJWsiQU9nsu05xVEzvacx2dnZMnbWZiRRlwosAyE"/><span class="font-headline-sm text-headline-sm text-on-surface">NutriCore</span><span class="mx-space-xs text-outline-variant font-body-sm text-body-sm">â€¢</span><span class="font-label-lg text-label-lg text-on-surface-variant truncate max-w-[140px]">Diary</span></div><div class="flex items-center justify-center min-w-[44px] min-h-[44px]"><img alt="Profile" class="w-8 h-8 rounded-full object-cover ring-2 ring-primary/20" src="https://lh3.googleusercontent.com/aida-public/AB6AXuCXaGMndsXxid1TVKfOHOwGJpRtStz5fnz1Aun1IVrrjcxeKOXBIpeh91DnXLR-uIXfQubZnFoQryFra8Snzrq8213CKGYCI1fquxBydDy6BYdCi7A6Q_EaI357FP3ChIdyOSXMh11z2LGtI1lJ3MBnnBnEuSPlIvRA_NZow2l7NYrM9oUGkf8As5-w5EshmnR6IgHfrs6DEo3EgwVSERrO3Zn0V4FnZH6tAIna3A"/></div></div></header><main class="flex-1 flex flex-col relative w-full pt-16 pb-24 bg-surface max-w-xl mx-auto"><div class="flex flex-col w-full pb-10">
+<!-- Date Navigation & Streak Bar -->
+<div class="px-margin-mobile pt-3 pb-2 flex flex-col gap-space-sm">
+<div class="flex items-center justify-between">
+<div class="flex items-center gap-space-xs">
+<button aria-label="Previous day" class="w-8 h-8 rounded-full bg-surface-container-low flex items-center justify-center text-on-surface hover:bg-surface-container active:scale-95 transition-all" id="prevDayBtn">
+<span class="material-symbols-outlined text-[18px]">chevron_left</span>
+</button>
+<div class="flex items-center gap-1.5 px-2">
+<span class="font-headline-sm text-headline-sm text-on-surface tracking-tight">Today, Oct 24</span>
+<span class="w-2 h-2 rounded-full bg-primary inline-block animate-pulse"></span>
+</div>
+<button aria-label="Next day" class="w-8 h-8 rounded-full bg-surface-container-low flex items-center justify-center text-on-surface hover:bg-surface-container active:scale-95 transition-all" id="nextDayBtn">
+<span class="material-symbols-outlined text-[18px]">chevron_right</span>
+</button>
+</div>
+<!-- Streak Badge with Delighted Flame -->
+<div class="flex items-center gap-1.5 px-3 py-1 bg-secondary-fixed text-on-secondary-fixed rounded-full shadow-sm">
+<span class="material-symbols-outlined text-[16px] text-secondary" style="font-variation-settings: 'FILL' 1;">local_fire_department</span>
+<span class="font-label-md text-label-md font-semibold text-on-secondary-fixed">6 Day Streak</span>
+</div>
+</div>
+<!-- Mini Weekly Streak Dots -->
+<div class="grid grid-cols-7 gap-1.5 py-1">
+<div class="flex flex-col items-center gap-1 py-1 rounded-lg bg-surface-container-low/60">
+<span class="font-label-sm text-label-sm text-on-surface-variant/80">S</span>
+<span class="w-2.5 h-2.5 rounded-full bg-primary flex items-center justify-center text-on-primary">
+<span class="material-symbols-outlined text-[8px] font-bold">check</span>
+</span>
+</div>
+<div class="flex flex-col items-center gap-1 py-1 rounded-lg bg-surface-container-low/60">
+<span class="font-label-sm text-label-sm text-on-surface-variant/80">M</span>
+<span class="w-2.5 h-2.5 rounded-full bg-primary flex items-center justify-center text-on-primary">
+<span class="material-symbols-outlined text-[8px] font-bold">check</span>
+</span>
+</div>
+<div class="flex flex-col items-center gap-1 py-1 rounded-lg bg-surface-container-low/60">
+<span class="font-label-sm text-label-sm text-on-surface-variant/80">T</span>
+<span class="w-2.5 h-2.5 rounded-full bg-primary flex items-center justify-center text-on-primary">
+<span class="material-symbols-outlined text-[8px] font-bold">check</span>
+</span>
+</div>
+<div class="flex flex-col items-center gap-1 py-1 rounded-lg bg-surface-container-low/60">
+<span class="font-label-sm text-label-sm text-on-surface-variant/80">W</span>
+<span class="w-2.5 h-2.5 rounded-full bg-primary flex items-center justify-center text-on-primary">
+<span class="material-symbols-outlined text-[8px] font-bold">check</span>
+</span>
+</div>
+<div class="flex flex-col items-center gap-1 py-1 rounded-lg bg-primary-container/15 text-primary">
+<span class="font-label-sm text-label-sm font-semibold">T</span>
+<span class="w-2.5 h-2.5 rounded-full bg-primary flex items-center justify-center text-on-primary ring-2 ring-primary/20">
+<span class="material-symbols-outlined text-[8px] font-bold">check</span>
+</span>
+</div>
+<div class="flex flex-col items-center gap-1 py-1 rounded-lg bg-surface-container-low/60 opacity-60">
+<span class="font-label-sm text-label-sm text-on-surface-variant">F</span>
+<span class="w-2 h-2 rounded-full bg-outline-variant"></span>
+</div>
+<div class="flex flex-col items-center gap-1 py-1 rounded-lg bg-surface-container-low/60 opacity-60">
+<span class="font-label-sm text-label-sm text-on-surface-variant">S</span>
+<span class="w-2 h-2 rounded-full bg-outline-variant"></span>
+</div>
+</div>
+</div>
+<!-- Hero Calorie & Macronutrient Summary Card -->
+<div class="px-margin-mobile mt-1">
+<div class="bg-surface-container-lowest rounded-xl p-space-md shadow-sm flex flex-col gap-space-md">
+<!-- Top split: Circular Gauge & Remaining Stats -->
+<div class="flex items-center justify-between gap-space-md">
+<!-- SVG Triple Multi-Ring Dial -->
+<div class="relative w-36 h-36 shrink-0 flex items-center justify-center">
+<svg class="w-full h-full -rotate-90 transform" viewbox="0 0 120 120">
+<!-- Calorie background & bar -->
+<circle class="text-surface-container-high" cx="60" cy="60" fill="transparent" r="50" stroke="currentColor" stroke-width="8"></circle>
+<circle class="text-primary transition-all duration-700" cx="60" cy="60" fill="transparent" r="50" stroke="currentColor" stroke-dasharray="314.15" stroke-dashoffset="80" stroke-linecap="round" stroke-width="8"></circle>
+<!-- Protein middle bar -->
+<circle class="text-surface-container" cx="60" cy="60" fill="transparent" r="40" stroke="currentColor" stroke-width="6"></circle>
+<circle class="text-secondary-container transition-all duration-700" cx="60" cy="60" fill="transparent" r="40" stroke="currentColor" stroke-dasharray="251.32" stroke-dashoffset="44" stroke-linecap="round" stroke-width="6"></circle>
+<!-- Carbs inner bar -->
+<circle class="text-surface-container-low" cx="60" cy="60" fill="transparent" r="31" stroke="currentColor" stroke-width="5"></circle>
+<circle class="text-tertiary-container transition-all duration-700" cx="60" cy="60" fill="transparent" r="31" stroke="currentColor" stroke-dasharray="194.77" stroke-dashoffset="48" stroke-linecap="round" stroke-width="5"></circle>
+</svg>
+<div class="absolute flex flex-col items-center justify-center text-center">
+<span class="font-label-sm text-label-sm uppercase tracking-wider text-on-surface-variant font-semibold">Remaining</span>
+<span class="font-display-lg-mobile text-display-lg-mobile text-on-surface font-bold leading-none tracking-tight">560</span>
+<span class="font-label-sm text-label-sm text-on-surface-variant mt-0.5">kcal</span>
+</div>
+</div>
+<!-- Quick Summary Metrics -->
+<div class="flex-1 flex flex-col justify-center gap-space-xs min-w-0">
+<div class="flex items-center justify-between">
+<span class="font-label-md text-label-md text-on-surface-variant">Consumed</span>
+<span class="font-label-lg text-label-lg font-semibold text-on-surface">1,640 kcal</span>
+</div>
+<div class="w-full bg-surface-container-high h-1.5 rounded-full overflow-hidden">
+<div class="bg-primary h-full rounded-full" style="width: 74%;"></div>
+</div>
+<div class="flex items-center justify-between mt-1">
+<span class="font-label-md text-label-md text-on-surface-variant">Daily Target</span>
+<span class="font-label-lg text-label-lg font-semibold text-on-surface">2,200 kcal</span>
+</div>
+<div class="mt-2 py-1 px-2.5 rounded-lg bg-surface-container-low flex items-center gap-1.5 text-primary">
+<span class="material-symbols-outlined text-[16px]">eco</span>
+<span class="font-label-sm text-label-sm text-on-surface-variant font-medium">On track for gentle deficit</span>
+</div>
+</div>
+</div>
+<!-- Segmented Macronutrient Bars -->
+<div class="grid grid-cols-3 gap-2 pt-1">
+<!-- Protein -->
+<div class="bg-surface-container-low p-2.5 rounded-lg flex flex-col gap-1">
+<div class="flex items-center justify-between">
+<span class="font-label-sm text-label-sm font-semibold text-secondary">Protein</span>
+<span class="font-label-sm text-label-sm text-on-surface-variant">82%</span>
+</div>
+<div class="w-full bg-surface-container-high h-1.5 rounded-full overflow-hidden">
+<div class="bg-secondary-container h-full rounded-full" style="width: 82%;"></div>
+</div>
+<div class="flex items-baseline justify-between pt-0.5">
+<span class="font-label-lg text-label-lg font-bold text-on-surface">124<span class="font-body-sm text-body-sm font-normal text-on-surface-variant">g</span></span>
+<span class="font-label-sm text-label-sm text-on-surface-variant">/ 150g</span>
+</div>
+</div>
+<!-- Carbs -->
+<div class="bg-surface-container-low p-2.5 rounded-lg flex flex-col gap-1">
+<div class="flex items-center justify-between">
+<span class="font-label-sm text-label-sm font-semibold text-tertiary">Carbs</span>
+<span class="font-label-sm text-label-sm text-on-surface-variant">75%</span>
+</div>
+<div class="w-full bg-surface-container-high h-1.5 rounded-full overflow-hidden">
+<div class="bg-tertiary-container h-full rounded-full" style="width: 75%;"></div>
+</div>
+<div class="flex items-baseline justify-between pt-0.5">
+<span class="font-label-lg text-label-lg font-bold text-on-surface">165<span class="font-body-sm text-body-sm font-normal text-on-surface-variant">g</span></span>
+<span class="font-label-sm text-label-sm text-on-surface-variant">/ 220g</span>
+</div>
+</div>
+<!-- Fat -->
+<div class="bg-surface-container-low p-2.5 rounded-lg flex flex-col gap-1">
+<div class="flex items-center justify-between">
+<span class="font-label-sm text-label-sm font-semibold text-on-secondary-container">Fat</span>
+<span class="font-label-sm text-label-sm text-on-surface-variant">73%</span>
+</div>
+<div class="w-full bg-surface-container-high h-1.5 rounded-full overflow-hidden">
+<div class="bg-secondary h-full rounded-full" style="width: 73%;"></div>
+</div>
+<div class="flex items-baseline justify-between pt-0.5">
+<span class="font-label-lg text-label-lg font-bold text-on-surface">48<span class="font-body-sm text-body-sm font-normal text-on-surface-variant">g</span></span>
+<span class="font-label-sm text-label-sm text-on-surface-variant">/ 65g</span>
+</div>
+</div>
+</div>
+</div>
+</div>
+<!-- Expandable Micronutrients Drawer -->
+<div class="px-margin-mobile mt-3">
+<div class="bg-surface-container-lowest rounded-xl overflow-hidden shadow-sm">
+<button class="w-full px-space-md py-3 flex items-center justify-between text-left hover:bg-surface-container-low/50 transition-colors" id="toggleMicrosBtn">
+<div class="flex items-center gap-2">
+<span class="material-symbols-outlined text-primary text-[20px]">science</span>
+<span class="font-headline-sm text-headline-sm text-on-surface">Key Micronutrients</span>
+<span class="px-2 py-0.5 rounded-full bg-primary-fixed text-on-primary-fixed font-label-sm text-label-sm">5 Optimal</span>
+</div>
+<span class="material-symbols-outlined text-on-surface-variant transition-transform duration-300" id="microChevron">expand_more</span>
+</button>
+<!-- Expandable Body -->
+<div class="hidden px-space-md pb-space-md pt-1 flex flex-col gap-2.5" id="microsContent">
+<!-- Fiber -->
+<div class="flex flex-col gap-1">
+<div class="flex items-center justify-between">
+<div class="flex items-center gap-1.5">
+<span class="font-label-md text-label-md text-on-surface font-semibold">Dietary Fiber</span>
+<span class="font-label-sm text-label-sm px-1.5 py-0.2 bg-primary/10 text-primary rounded-full font-medium">Optimal</span>
+</div>
+<span class="font-label-sm text-label-sm text-on-surface font-medium">28g <span class="text-on-surface-variant font-normal">/ 30g</span></span>
+</div>
+<div class="w-full bg-surface-container-high h-1.5 rounded-full overflow-hidden">
+<div class="bg-primary h-full rounded-full" style="width: 93%;"></div>
+</div>
+</div>
+<!-- Sodium -->
+<div class="flex flex-col gap-1">
+<div class="flex items-center justify-between">
+<div class="flex items-center gap-1.5">
+<span class="font-label-md text-label-md text-on-surface font-semibold">Sodium</span>
+<span class="font-label-sm text-label-sm px-1.5 py-0.2 bg-primary/10 text-primary rounded-full font-medium">Optimal</span>
+</div>
+<span class="font-label-sm text-label-sm text-on-surface font-medium">1,450mg <span class="text-on-surface-variant font-normal">/ 2,300mg</span></span>
+</div>
+<div class="w-full bg-surface-container-high h-1.5 rounded-full overflow-hidden">
+<div class="bg-primary h-full rounded-full" style="width: 63%;"></div>
+</div>
+</div>
+<!-- Potassium -->
+<div class="flex flex-col gap-1">
+<div class="flex items-center justify-between">
+<div class="flex items-center gap-1.5">
+<span class="font-label-md text-label-md text-on-surface font-semibold">Potassium</span>
+<span class="font-label-sm text-label-sm px-1.5 py-0.2 bg-secondary-fixed text-on-secondary-fixed rounded-full font-medium">Low</span>
+</div>
+<span class="font-label-sm text-label-sm text-on-surface font-medium">2,100mg <span class="text-on-surface-variant font-normal">/ 3,400mg</span></span>
+</div>
+<div class="w-full bg-surface-container-high h-1.5 rounded-full overflow-hidden">
+<div class="bg-secondary h-full rounded-full" style="width: 61%;"></div>
+</div>
+</div>
+<!-- Vitamin C & D Split -->
+<div class="grid grid-cols-2 gap-3 pt-1">
+<div class="p-2 rounded-lg bg-surface-container-low flex flex-col gap-1">
+<div class="flex items-center justify-between">
+<span class="font-label-sm text-label-sm font-semibold text-on-surface">Vitamin C</span>
+<span class="font-label-sm text-label-sm text-primary font-bold">115%</span>
+</div>
+<span class="font-body-sm text-body-sm text-on-surface-variant">104mg / 90mg</span>
+<div class="w-full bg-surface-container-high h-1 rounded-full overflow-hidden mt-0.5">
+<div class="bg-primary h-full rounded-full" style="width: 100%;"></div>
+</div>
+</div>
+<div class="p-2 rounded-lg bg-surface-container-low flex flex-col gap-1">
+<div class="flex items-center justify-between">
+<span class="font-label-sm text-label-sm font-semibold text-on-surface">Vitamin D</span>
+<span class="font-label-sm text-label-sm text-secondary font-bold">45%</span>
+</div>
+<span class="font-body-sm text-body-sm text-on-surface-variant">9mcg / 20mcg</span>
+<div class="w-full bg-surface-container-high h-1 rounded-full overflow-hidden mt-0.5">
+<div class="bg-secondary-container h-full rounded-full" style="width: 45%;"></div>
+</div>
+</div>
+</div>
+<!-- Calcium & Iron Split -->
+<div class="grid grid-cols-2 gap-3">
+<div class="p-2 rounded-lg bg-surface-container-low flex flex-col gap-1">
+<div class="flex items-center justify-between">
+<span class="font-label-sm text-label-sm font-semibold text-on-surface">Calcium</span>
+<span class="font-label-sm text-label-sm text-primary font-bold">92%</span>
+</div>
+<span class="font-body-sm text-body-sm text-on-surface-variant">920mg / 1,000mg</span>
+<div class="w-full bg-surface-container-high h-1 rounded-full overflow-hidden mt-0.5">
+<div class="bg-primary h-full rounded-full" style="width: 92%;"></div>
+</div>
+</div>
+<div class="p-2 rounded-lg bg-surface-container-low flex flex-col gap-1">
+<div class="flex items-center justify-between">
+<span class="font-label-sm text-label-sm font-semibold text-on-surface">Iron</span>
+<span class="font-label-sm text-label-sm text-primary font-bold">88%</span>
+</div>
+<span class="font-body-sm text-body-sm text-on-surface-variant">14.2mg / 16mg</span>
+<div class="w-full bg-surface-container-high h-1 rounded-full overflow-hidden mt-0.5">
+<div class="bg-primary h-full rounded-full" style="width: 88%;"></div>
+</div>
+</div>
+</div>
+</div>
+</div>
+</div>
+<!-- Meals Breakdown Timeline -->
+<div class="px-margin-mobile mt-4 flex flex-col gap-space-md">
+<div class="flex items-center justify-between">
+<span class="font-headline-sm text-headline-sm text-on-surface">Meals Timeline</span>
+<span class="font-label-md text-label-md text-on-surface-variant">3 of 4 Logged</span>
+</div>
+<!-- 1. Breakfast -->
+<div class="bg-surface-container-lowest rounded-xl p-space-md shadow-sm flex flex-col gap-space-sm">
+<div class="flex items-center justify-between">
+<div class="flex items-center gap-2">
+<div class="w-8 h-8 rounded-lg bg-secondary-fixed/50 flex items-center justify-center text-secondary">
+<span class="material-symbols-outlined text-[18px]">wb_twilight</span>
+</div>
+<div>
+<h3 class="font-headline-sm text-headline-sm text-on-surface leading-tight">Breakfast</h3>
+<span class="font-body-sm text-body-sm text-on-surface-variant">8:30 AM â€¢ 480 kcal</span>
+</div>
+</div>
+<button aria-label="Quick add to Breakfast" class="w-7 h-7 rounded-full bg-surface-container-low flex items-center justify-center text-on-surface-variant hover:text-on-surface hover:bg-surface-container transition-all">
+<span class="material-symbols-outlined text-[16px]">add</span>
+</button>
+</div>
+<!-- Breakfast Item Row -->
+<div class="mt-1 flex items-center gap-3 p-2 bg-surface-container-low/50 rounded-lg">
+<img class="w-14 h-14 rounded-lg object-cover shrink-0" data-alt="A macro food photography shot of a ceramic bowl of creamy white Greek yogurt topped with fresh plump blueberries and glistening chia seeds, warm morning light, wholesome Nordic aesthetic" src="https://lh3.googleusercontent.com/aida-public/AB6AXuBFIjqomPwwOssDL59oO-DLqsuYmuKt8osPf38OsC1usNwhKNxXPXc3X0we7zLmFcT247pylxzQmt0uA_2p6DE4eKkx0R88GsvRa4UWsGC1z-8YMIBHIztw3OywcoC7tyde0YtGdoWGTKJtU_g7uwREPvJqE3QWjtaEMwKEM2e3KX45vwmLKz89QOuRM7nAO8_PWm5E0y4Rq3XQl45TsBbJlWEbHBH_ktPyuYbQBg"/>
+<div class="flex-1 min-w-0">
+<div class="flex items-start justify-between gap-1">
+<h4 class="font-label-lg text-label-lg font-semibold text-on-surface truncate">Greek Yogurt Bowl</h4>
+<span class="font-label-lg text-label-lg font-bold text-on-surface shrink-0">480 kcal</span>
+</div>
+<p class="font-body-sm text-body-sm text-on-surface-variant truncate">Blueberries 80g, Chia 15g, Honey 10g</p>
+<div class="flex items-center gap-1.5 mt-1.5">
+<span class="px-1.5 py-0.2 rounded font-label-sm text-label-sm bg-surface-container text-on-tertiary-fixed-variant">USDA Verified</span>
+<span class="font-label-sm text-label-sm text-on-surface-variant">P: 34g â€¢ C: 42g â€¢ F: 11g</span>
+</div>
+</div>
+</div>
+</div>
+<!-- 2. Lunch -->
+<div class="bg-surface-container-lowest rounded-xl p-space-md shadow-sm flex flex-col gap-space-sm">
+<div class="flex items-center justify-between">
+<div class="flex items-center gap-2">
+<div class="w-8 h-8 rounded-lg bg-primary-fixed/50 flex items-center justify-center text-primary">
+<span class="material-symbols-outlined text-[18px]">wb_sunny</span>
+</div>
+<div>
+<h3 class="font-headline-sm text-headline-sm text-on-surface leading-tight">Lunch</h3>
+<span class="font-body-sm text-body-sm text-on-surface-variant">1:15 PM â€¢ 620 kcal</span>
+</div>
+</div>
+<button aria-label="Quick add to Lunch" class="w-7 h-7 rounded-full bg-surface-container-low flex items-center justify-center text-on-surface-variant hover:text-on-surface hover:bg-surface-container transition-all">
+<span class="material-symbols-outlined text-[16px]">add</span>
+</button>
+</div>
+<!-- Lunch Item Row -->
+<div class="mt-1 flex items-center gap-3 p-2 bg-surface-container-low/50 rounded-lg">
+<img class="w-14 h-14 rounded-lg object-cover shrink-0" data-alt="Overhead food photography of a vibrant nourishing quinoa bowl with sliced grilled chicken breast, fresh avocado slices, roasted pumpkin seeds, and leafy greens, natural bright light, organic aesthetic" src="https://lh3.googleusercontent.com/aida-public/AB6AXuCZac-CCn0iZ-otpHScYVrTRqK_eFLN7PUGR9NNmf3jYrtqBjAM0sCxEr2xQF106fo1u7n_nEquxIa6At5WCFdpBURCMPy5P-Yg581P6-kLt4f1R8bm3vOwkkoFqqP0Y4K4yxfVP0g8dv-I-wWH28-ie51FRSlfLAhkeJa-a3M36GmjVnQHcJcQ3aO_rBaUzq3kS8LTeIT20HG5_L-dZI6YiIlXQR37KZHuh8EGpw"/>
+<div class="flex-1 min-w-0">
+<div class="flex items-start justify-between gap-1">
+<h4 class="font-label-lg text-label-lg font-semibold text-on-surface truncate">Quinoa Chicken Salad</h4>
+<span class="font-label-lg text-label-lg font-bold text-on-surface shrink-0">620 kcal</span>
+</div>
+<p class="font-body-sm text-body-sm text-on-surface-variant truncate">Avocado &amp; Pumpkin Seeds â€¢ Custom Batch</p>
+<div class="flex items-center gap-1.5 mt-1.5">
+<span class="px-1.5 py-0.2 rounded font-label-sm text-label-sm bg-secondary-fixed/50 text-secondary">Meal Prep</span>
+<span class="font-label-sm text-label-sm text-on-surface-variant">P: 52g â€¢ C: 48g â€¢ F: 22g</span>
+</div>
+</div>
+</div>
+</div>
+<!-- 3. Dinner (Delightful Empty State Slot) -->
+<div class="bg-surface-container-lowest rounded-xl p-space-md shadow-sm flex flex-col gap-2">
+<div class="flex items-center justify-between">
+<div class="flex items-center gap-2">
+<div class="w-8 h-8 rounded-lg bg-surface-container flex items-center justify-center text-on-surface-variant">
+<span class="material-symbols-outlined text-[18px]">dark_mode</span>
+</div>
+<div>
+<h3 class="font-headline-sm text-headline-sm text-on-surface leading-tight">Dinner</h3>
+<span class="font-body-sm text-body-sm text-on-surface-variant">Recommended ~ 560 kcal</span>
+</div>
+</div>
+<span class="font-label-sm text-label-sm px-2 py-0.5 rounded-full bg-surface-container-low text-on-surface-variant font-medium">Pending</span>
+</div>
+<!-- Empty State Card -->
+<button class="mt-1 w-full p-4 rounded-xl bg-surface-container-low/40 hover:bg-surface-container-low flex flex-col items-center justify-center gap-1.5 transition-all group active:scale-[0.99]">
+<div class="w-10 h-10 rounded-full bg-primary-fixed flex items-center justify-center text-primary group-hover:scale-110 transition-transform">
+<span class="material-symbols-outlined text-[20px]">add</span>
+</div>
+<span class="font-label-lg text-label-lg font-semibold text-primary">Log Dinner +</span>
+<p class="font-body-sm text-body-sm text-on-surface-variant text-center max-w-[220px]">What are you nourishing yourself with this evening?</p>
+</button>
+</div>
+<!-- 4. Snacks -->
+<div class="bg-surface-container-lowest rounded-xl p-space-md shadow-sm flex flex-col gap-space-sm">
+<div class="flex items-center justify-between">
+<div class="flex items-center gap-2">
+<div class="w-8 h-8 rounded-lg bg-secondary-fixed/40 flex items-center justify-center text-secondary">
+<span class="material-symbols-outlined text-[18px]">cookie</span>
+</div>
+<div>
+<h3 class="font-headline-sm text-headline-sm text-on-surface leading-tight">Snacks</h3>
+<span class="font-body-sm text-body-sm text-on-surface-variant">4:45 PM â€¢ 180 kcal</span>
+</div>
+</div>
+<button aria-label="Quick add to Snacks" class="w-7 h-7 rounded-full bg-surface-container-low flex items-center justify-center text-on-surface-variant hover:text-on-surface hover:bg-surface-container transition-all">
+<span class="material-symbols-outlined text-[16px]">add</span>
+</button>
+</div>
+<!-- Snack Item Row -->
+<div class="mt-1 flex items-center gap-3 p-2 bg-surface-container-low/50 rounded-lg">
+<img class="w-14 h-14 rounded-lg object-cover shrink-0" data-alt="Crisp overhead composition of whole roasted California almonds in a small minimalist ceramic dish, gentle natural lighting, warm wooden background" src="https://lh3.googleusercontent.com/aida-public/AB6AXuDmlbfk83QlXJMuzxlYYB2wWi0xxlbfN5HnxxkOFE6zH9vvfv58cq7ot6MNAJ9TIK5U_Wq5fWI7gH1zg3brUtLls19dxpjaAd0AHOUSGXboBqaxdarEMH-Xby5PFT50bjEL2rpl5RDvZ8cFvw3lF0qT0nYVdaGOSMClk1yocvuLPStsEy3sPL5HmFnmh8rBOQUuGtDZcvP-IRl_H4dIMLVOQLKhXERNYdlKa2HZzA"/>
+<div class="flex-1 min-w-0">
+<div class="flex items-start justify-between gap-1">
+<h4 class="font-label-lg text-label-lg font-semibold text-on-surface truncate">Raw California Almonds</h4>
+<span class="font-label-lg text-label-lg font-bold text-on-surface shrink-0">180 kcal</span>
+</div>
+<p class="font-body-sm text-body-sm text-on-surface-variant truncate">Portion: 30g (approx 23 nuts)</p>
+<div class="flex items-center gap-1.5 mt-1.5">
+<span class="font-label-sm text-label-sm text-on-surface-variant">P: 6g â€¢ C: 6g â€¢ F: 15g</span>
+</div>
+</div>
+</div>
+</div>
+</div>
+<!-- Water Tracker Quick Micro-widget -->
+<div class="px-margin-mobile mt-3">
+<div class="bg-surface-container-lowest rounded-xl p-space-md shadow-sm flex items-center justify-between">
+<div class="flex items-center gap-3">
+<div class="w-10 h-10 rounded-full bg-surface-container flex items-center justify-center text-tertiary">
+<span class="material-symbols-outlined text-[20px]" style="font-variation-settings: 'FILL' 1;">water_drop</span>
+</div>
+<div>
+<h4 class="font-headline-sm text-headline-sm text-on-surface">Hydration</h4>
+<p class="font-body-sm text-body-sm text-on-surface-variant">1,750 ml / 2,500 ml target</p>
+</div>
+</div>
+<div class="flex items-center gap-1">
+<button class="px-3 py-1.5 bg-surface-container-low hover:bg-surface-container text-tertiary rounded-lg font-label-md text-label-md font-semibold flex items-center gap-1 transition-all active:scale-95" id="addWaterBtn">
+<span class="material-symbols-outlined text-[16px]">add</span> 250ml
+        </button>
+</div>
+</div>
+</div>
+<!-- Floating Quick Log Action Capsule -->
+<div class="fixed bottom-20 left-0 right-0 z-40 px-margin-mobile pointer-events-none flex justify-center">
+<div class="pointer-events-auto bg-inverse-surface/95 backdrop-blur-md text-inverse-on-surface rounded-full shadow-xl px-2 py-1.5 flex items-center gap-1.5">
+<button class="flex items-center gap-1.5 px-3 py-1.5 rounded-full hover:bg-white/10 active:scale-95 transition-all text-inverse-on-surface">
+<span class="material-symbols-outlined text-[20px] text-primary-fixed">barcode_scanner</span>
+<span class="font-label-md text-label-md font-semibold">Scan</span>
+</button>
+<div class="w-px h-5 bg-outline-variant/30"></div>
+<button class="flex items-center gap-1.5 px-3 py-1.5 rounded-full hover:bg-white/10 active:scale-95 transition-all text-inverse-on-surface">
+<span class="material-symbols-outlined text-[20px] text-secondary-fixed">search</span>
+<span class="font-label-md text-label-md font-semibold">Search Food</span>
+</button>
+<button class="w-9 h-9 rounded-full bg-primary text-on-primary flex items-center justify-center shadow-md active:scale-90 transition-all ml-1">
+<span class="material-symbols-outlined text-[20px]">add</span>
+</button>
+</div>
+</div>
+</div>
+<script>
+  // Interactive Micro-interactions
+  const toggleBtn = document.getElementById('toggleMicrosBtn');
+  const microsContent = document.getElementById('microsContent');
+  const microChevron = document.getElementById('microChevron');
+
+  if (toggleBtn && microsContent && microChevron) {
+    toggleBtn.addEventListener('click', () => {
+      const isHidden = microsContent.classList.contains('hidden');
+      if (isHidden) {
+        microsContent.classList.remove('hidden');
+        microChevron.classList.add('rotate-180');
+      } else {
+        microsContent.classList.add('hidden');
+        microChevron.classList.remove('rotate-180');
+      }
+    });
+  }
+
+  // Quick hydration clicker feedback
+  const waterBtn = document.getElementById('addWaterBtn');
+  if (waterBtn) {
+    waterBtn.addEventListener('click', function() {
+      const originalText = this.innerHTML;
+      this.innerHTML = '<span class="material-symbols-outlined text-[16px]">check</span> Logged!';
+      this.classList.add('bg-primary-fixed', 'text-on-primary-fixed');
+      setTimeout(() => {
+        this.innerHTML = originalText;
+        this.classList.remove('bg-primary-fixed', 'text-on-primary-fixed');
+      }, 1200);
+    });
+  }
+</script></main><nav class="fixed bottom-0 w-full z-50 pb-safe bg-surface/85 backdrop-blur-xl shadow-[0_-1px_12px_rgba(0,0,0,0.04)]" data-active-classes="text-primary font-semibold"><div class="max-w-xl mx-auto flex items-center justify-around h-16 px-space-xs"><a aria-current="page" class="flex flex-col items-center justify-center min-w-[56px] min-h-[44px] gap-0.5 transition-colors text-primary font-semibold" data-path="diary" href="#"><span class="material-symbols-outlined text-[24px]">calendar_today</span><span class="font-label-sm text-label-sm">Diary</span></a><a class="flex flex-col items-center justify-center min-w-[56px] min-h-[44px] gap-0.5 text-on-surface-variant hover:text-on-surface transition-colors" data-path="search" href="#"><span class="material-symbols-outlined text-[24px]">barcode_scanner</span><span class="font-label-sm text-label-sm">Search</span></a><a class="flex flex-col items-center justify-center min-w-[56px] min-h-[44px] gap-0.5 text-on-surface-variant hover:text-on-surface transition-colors" data-path="recipes" href="#"><span class="material-symbols-outlined text-[24px]">restaurant_menu</span><span class="font-label-sm text-label-sm">Recipes</span></a><a class="flex flex-col items-center justify-center min-w-[56px] min-h-[44px] gap-0.5 text-on-surface-variant hover:text-on-surface transition-colors" data-path="shopping" href="#"><span class="material-symbols-outlined text-[24px]">shopping_cart</span><span class="font-label-sm text-label-sm">Shopping</span></a><a class="flex flex-col items-center justify-center min-w-[56px] min-h-[44px] gap-0.5 text-on-surface-variant hover:text-on-surface transition-colors" data-path="settings" href="#"><span class="material-symbols-outlined text-[24px]">settings</span><span class="font-label-sm text-label-sm">Settings</span></a></div></nav></body></html>
