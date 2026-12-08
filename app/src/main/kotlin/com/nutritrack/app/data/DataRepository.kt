@@ -1112,6 +1112,7 @@ class NutriTrackRepository(private val appContext: Context? = null) {
         val updatedSettings = transform(previous)
         _syncSettings.value = updatedSettings
         PublicFoodDataSource.customApiKey = updatedSettings.customUsdaApiKey.ifBlank { null }
+        GeminiLabelVisionService.apiKey = updatedSettings.customGeminiApiKey.ifBlank { null }
         if (updatedSettings.latestWeightKg != previousWeight) {
             _goals.update { it.withRecalculatedCalories(updatedSettings.latestWeightKg) }
             _userProfile.update { it.copy(currentWeightKg = updatedSettings.latestWeightKg) }
@@ -1144,7 +1145,7 @@ class NutriTrackRepository(private val appContext: Context? = null) {
         val safeSyncSettings = if (includeSecrets) {
             _syncSettings.value
         } else {
-            _syncSettings.value.copy(customUsdaApiKey = "")
+            _syncSettings.value.copy(customUsdaApiKey = "", customGeminiApiKey = "")
         }
         val payload = NutriTrackBackupPayload(
             version = "3.0.0",
@@ -1187,6 +1188,7 @@ class NutriTrackRepository(private val appContext: Context? = null) {
                 lastSyncTimestamp = "Restored just now"
             )
             PublicFoodDataSource.customApiKey = payload.syncSettings.customUsdaApiKey.ifBlank { null }
+            GeminiLabelVisionService.apiKey = payload.syncSettings.customGeminiApiKey.ifBlank { null }
             _userProfile.value = payload.userProfile
             _loggedMeals.value = payload.loggedMeals
             _waterByDateMl.value = payload.waterIntakeByDateMl

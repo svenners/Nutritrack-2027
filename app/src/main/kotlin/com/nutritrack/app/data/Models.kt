@@ -500,6 +500,7 @@ data class SyncSettings(
     val dynamicColorEnabled: Boolean = false,
     val dailyRemindersEnabled: Boolean = true,
     val customUsdaApiKey: String = "",
+    val customGeminiApiKey: String = "",
     val onboardingCompleted: Boolean = false,
     val fastingEnabled: Boolean = false,
     val fastingStartEpochMs: Long? = null,

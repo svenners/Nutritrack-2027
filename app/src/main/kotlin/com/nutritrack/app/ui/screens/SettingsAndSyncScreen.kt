@@ -558,6 +558,10 @@ fun SettingsAndSyncScreen(
                         },
                         onToggleReminders = { enabled ->
                             onUpdateSyncSettings { it.copy(dailyRemindersEnabled = enabled) }
+                        },
+                        onUpdateGeminiApiKey = { key ->
+                            onUpdateSyncSettings { it.copy(customGeminiApiKey = key) }
+                            statusToast = if (key.isNotBlank()) "AI Label Vision key saved!" else "AI Label Vision key cleared"
                         }
                     )
                 }
@@ -1730,7 +1734,8 @@ private fun AppPreferencesSection(
     onToggleDarkMode: (Boolean) -> Unit,
     onSelectThemeMode: (String) -> Unit = {},
     onToggleDynamicColor: (Boolean) -> Unit = {},
-    onToggleReminders: (Boolean) -> Unit
+    onToggleReminders: (Boolean) -> Unit,
+    onUpdateGeminiApiKey: (String) -> Unit = {}
 ) {
     Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
         Row(
@@ -1937,6 +1942,54 @@ private fun AppPreferencesSection(
                         checked = syncSettings.dailyRemindersEnabled,
                         onCheckedChange = onToggleReminders
                     )
+                }
+
+                HorizontalDivider(color = MaterialTheme.colorScheme.surfaceContainerLow)
+
+                var geminiKeyDraft by remember(syncSettings.customGeminiApiKey) {
+                    mutableStateOf(syncSettings.customGeminiApiKey)
+                }
+                Column(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(16.dp),
+                    verticalArrangement = Arrangement.spacedBy(8.dp)
+                ) {
+                    Text(
+                        text = "AI Label Vision (Gemini API Key)",
+                        fontSize = 14.sp,
+                        fontWeight = FontWeight.SemiBold,
+                        color = MaterialTheme.colorScheme.onSurface
+                    )
+                    Text(
+                        text = if (syncSettings.customGeminiApiKey.isNotBlank()) {
+                            "Active — Gallery label photos use Gemini AI Vision for maximum accuracy."
+                        } else {
+                            "Optional free key from aistudio.google.com/apikey to read curved, tilted, or multi-column labels with AI Vision."
+                        },
+                        fontSize = 11.sp,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        OutlinedTextField(
+                            value = geminiKeyDraft,
+                            onValueChange = { geminiKeyDraft = it },
+                            placeholder = { Text("Paste Gemini API key...", fontSize = 12.sp) },
+                            singleLine = true,
+                            modifier = Modifier.weight(1f),
+                            shape = RoundedCornerShape(10.dp)
+                        )
+                        Button(
+                            onClick = { onUpdateGeminiApiKey(geminiKeyDraft.trim()) },
+                            shape = RoundedCornerShape(10.dp)
+                        ) {
+                            Text("Save", fontSize = 12.sp)
+                        }
+                    }
                 }
             }
         }

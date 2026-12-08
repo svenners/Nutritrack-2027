@@ -25,28 +25,57 @@ data class ParsedNutritionLabel(
     val potassiumMg: Double = 0.0,
     val calciumMg: Double = 0.0,
     val ironMg: Double = 0.0,
-    val rawExtractedLines: List<String> = emptyList()
+    val rawExtractedLines: List<String> = emptyList(),
+    val valuesArePer100g: Boolean = false
 ) {
+    private fun r1(v: Double): Double = (v.coerceAtLeast(0.0) * 10.0).roundToInt() / 10.0
+
     fun toFoodItem(sourceName: String = "Scanned Label OCR"): FoodItem {
+        val safeServing = servingWeightGrams.coerceAtLeast(5.0)
+        val safeCal = calories.coerceIn(0, 5000)
+        val safePro = r1(proteinGrams.coerceIn(0.0, 100.0))
+        val safeCarb = r1(carbsGrams.coerceIn(0.0, 100.0))
+        val safeFat = r1(fatGrams.coerceIn(0.0, 100.0))
+        val safeMicros = Micronutrients(
+            fiberGrams = r1(fiberGrams),
+            sodiumMg = r1(sodiumMg),
+            potassiumMg = r1(potassiumMg),
+            calciumMg = r1(calciumMg),
+            ironMg = r1(ironMg)
+        )
+
+        val ratio = if (valuesArePer100g) safeServing / 100.0 else 1.0
+        val servingCal = (safeCal * ratio).roundToInt()
+        val servingPro = r1(safePro * ratio)
+        val servingCarb = r1(safeCarb * ratio)
+        val servingFat = r1(safeFat * ratio)
+        val servingMicros = Micronutrients(
+            fiberGrams = r1(safeMicros.fiberGrams * ratio),
+            sodiumMg = r1(safeMicros.sodiumMg * ratio),
+            potassiumMg = r1(safeMicros.potassiumMg * ratio),
+            calciumMg = r1(safeMicros.calciumMg * ratio),
+            ironMg = r1(safeMicros.ironMg * ratio)
+        )
+
         return FoodItem(
             id = "ocr_" + UUID.randomUUID().toString().take(8),
             name = suggestedName.ifBlank { "Scanned Food Item" },
             brandOrSource = sourceName,
-            servingWeightGrams = servingWeightGrams.coerceAtLeast(10.0),
-            servingDescription = servingDescription.ifBlank { "${servingWeightGrams.roundToInt()}g per serving" },
-            calories = calories.coerceIn(0, 5000),
-            proteinGrams = proteinGrams.coerceAtLeast(0.0),
-            carbsGrams = carbsGrams.coerceAtLeast(0.0),
-            fatGrams = fatGrams.coerceAtLeast(0.0),
-            micros = Micronutrients(
-                fiberGrams = fiberGrams.coerceAtLeast(0.0),
-                sodiumMg = sodiumMg.coerceAtLeast(0.0),
-                potassiumMg = potassiumMg.coerceAtLeast(0.0),
-                calciumMg = calciumMg.coerceAtLeast(0.0),
-                ironMg = ironMg.coerceAtLeast(0.0)
-            ),
+            servingWeightGrams = safeServing,
+            servingDescription = servingDescription.ifBlank { "${safeServing.roundToInt()}g per serving" },
+            calories = servingCal,
+            proteinGrams = servingPro,
+            carbsGrams = servingCarb,
+            fatGrams = servingFat,
+            micros = servingMicros,
             isVerified = false,
-            nutriScore = calculateNutriScore(calories, fatGrams, fiberGrams, sodiumMg)
+            nutriScore = calculateNutriScore(safeCal, safeFat, safeMicros.fiberGrams, safeMicros.sodiumMg),
+            nutritionBasis = if (valuesArePer100g) "per_100g" else "per_serving",
+            baseCalories = safeCal,
+            baseProteinGrams = safePro,
+            baseCarbsGrams = safeCarb,
+            baseFatGrams = safeFat,
+            baseMicros = safeMicros
         )
     }
 
@@ -286,7 +315,8 @@ object NutritionLabelOcrParser {
             potassiumMg = if (parsedReconstructed.potassiumMg > 0.0) parsedReconstructed.potassiumMg else parsedRaw.potassiumMg,
             calciumMg = if (parsedReconstructed.calciumMg > 0.0) parsedReconstructed.calciumMg else parsedRaw.calciumMg,
             ironMg = if (parsedReconstructed.ironMg > 0.0) parsedReconstructed.ironMg else parsedRaw.ironMg,
-            rawExtractedLines = (reconstructedLines + visionText.text.lines()).distinct().filter { it.isNotBlank() }
+            rawExtractedLines = (reconstructedLines + visionText.text.lines()).distinct().filter { it.isNotBlank() },
+            valuesArePer100g = parsedReconstructed.valuesArePer100g || parsedRaw.valuesArePer100g
         )
     }
 
@@ -440,7 +470,7 @@ object NutritionLabelOcrParser {
             // D. Protein
             if (!hasProtein && isProteinLine(line)) {
                 val proNum = extractNumberFromLineOrNext(line, nextLine, listOf("proteinas", "proteina", "protein", "proteins", "proteines", "proteine", "eiweiss", "eiweiß"))
-                if (proNum != null) {
+                if (proNum != null && proNum <= 100.0) {
                     protein = proNum
                     hasProtein = true
                 }
@@ -560,6 +590,8 @@ object NutritionLabelOcrParser {
             calories = ((protein * 4.0) + (carbs * 4.0) + (fat * 9.0)).roundToInt()
         }
 
+        val hasPer100gHeader = Regex("""\b100\s*g\b|\bpor\s+100\s*g\b|\bper\s+100\s*g\b""", RegexOption.IGNORE_CASE).containsMatchIn(fullText)
+
         return ParsedNutritionLabel(
             suggestedName = candidateName.ifBlank { "Nutrition Facts Product" },
             servingWeightGrams = servingWeightGrams,
@@ -571,11 +603,12 @@ object NutritionLabelOcrParser {
             saturatedFatGrams = saturatedFat,
             sugarsGrams = sugars,
             fiberGrams = fiber,
-            sodiumMg = sodium,
+            sodiumMg = (sodium * 10.0).roundToInt() / 10.0,
             potassiumMg = potassium,
             calciumMg = calcium,
             ironMg = iron,
-            rawExtractedLines = lines
+            rawExtractedLines = lines,
+            valuesArePer100g = hasPer100gHeader || servingWeightGrams == 100.0
         )
     }
 
@@ -699,7 +732,8 @@ object NutritionLabelOcrParser {
             "porcao", "porcoes", "embalagem", "parte comestivel", "dose", "serving", "amount",
             "valor", "diario", "referencia", "percentual", "%vd", "12:", "11:",
             "quilocalori", "quilojoule", "grama", "miligrama", "grm", "kjo",
-            "conservacao", "sem uso de", "hormonio", "legislacao", "preparo", "refrigerado", "manuseado"
+            "conservacao", "sem uso de", "hormonio", "legislacao", "preparo", "refrigerado", "manuseado",
+            "peso liquido", "peso liq", "net weight", "net wt", "ingredientes", "ingredients"
         )
         for (bad in blacklisted) {
             if (norm.contains(bad)) return false

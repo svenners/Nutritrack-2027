@@ -277,21 +277,34 @@ fun CameraScannerView(
                 currentOnStatusMessage("Analyzing photo...")
                 val bitmap = loadBitmapFromUri(context, uri)
                 if (bitmap != null) {
-                    processBitmapWithMlKit(
-                        bitmap = bitmap,
-                        mode = currentMode,
-                        barcodeScanner = barcodeScanner,
-                        textRecognizer = textRecognizer,
-                        onBarcodeFound = { code ->
-                            currentOnStatusMessage("Found barcode: $code")
-                            currentOnBarcodeScanned(code)
-                        },
-                        onLabelFound = { food ->
-                            currentOnStatusMessage("Parsed nutrition facts for ${food.name}!")
+                    var handledByAi = false
+                    if (currentMode != SearchTabMode.BARCODE && com.nutritrack.app.data.GeminiLabelVisionService.isConfigured) {
+                        currentOnStatusMessage("Reading label with AI Vision...")
+                        val aiParsed = com.nutritrack.app.data.GeminiLabelVisionService.analyzeNutritionLabel(bitmap)
+                        if (aiParsed != null) {
+                            val food = aiParsed.toFoodItem("AI Vision Label")
+                            currentOnStatusMessage("AI Vision parsed ${food.name}!")
                             currentOnNutritionLabelScanned(food)
-                        },
-                        onNotFound = { msg -> currentOnStatusMessage(msg) }
-                    )
+                            handledByAi = true
+                        }
+                    }
+                    if (!handledByAi) {
+                        processBitmapWithMlKit(
+                            bitmap = bitmap,
+                            mode = currentMode,
+                            barcodeScanner = barcodeScanner,
+                            textRecognizer = textRecognizer,
+                            onBarcodeFound = { code ->
+                                currentOnStatusMessage("Found barcode: $code")
+                                currentOnBarcodeScanned(code)
+                            },
+                            onLabelFound = { food ->
+                                currentOnStatusMessage("Parsed nutrition facts for ${food.name}!")
+                                currentOnNutritionLabelScanned(food)
+                            },
+                            onNotFound = { msg -> currentOnStatusMessage(msg) }
+                        )
+                    }
                 } else {
                     currentOnStatusMessage("Could not load selected photo.")
                 }
