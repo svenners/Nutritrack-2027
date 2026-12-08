@@ -217,4 +217,72 @@ class NutritionLabelOcrParserTest {
         assertEquals(0.0, parsed.fiberGrams, 0.01)
         assertEquals(97.0, parsed.sodiumMg, 0.01)
     }
+
+    @Test
+    fun parse_tilted2dBrazilianLabelWithVerticalSidebar() {
+        // Simulate exact -4° tilted table (sloping UP to the right) where right-side cells
+        // sit ~25px higher in raw Y than their left-side labels, plus a -90° vertical sidebar!
+        val tiltDeg = -4.0f
+        val rad = Math.toRadians(tiltDeg.toDouble())
+        val cosA = kotlin.math.cos(rad)
+        val sinA = kotlin.math.sin(rad)
+
+        fun tiltedLine(text: String, flatX: Int, flatY: Int, w: Int = 180, h: Int = 20, angle: Float = tiltDeg): NutritionLabelOcrParser.SpatialLine {
+            val rx = (flatX * cosA - flatY * sinA).toInt()
+            val ry = (flatX * sinA + flatY * cosA).toInt()
+            return NutritionLabelOcrParser.SpatialLine(
+                text = text,
+                left = rx - w / 2,
+                top = ry - h / 2,
+                right = rx + w / 2,
+                bottom = ry + h / 2,
+                angleDeg = angle
+            )
+        }
+
+        val rows = listOf(
+            Triple("Valor energético (kcal)", "125", "6"),
+            Triple("Carboidratos (g)", "0", "0"),
+            Triple("Açúcares totais (g)", "0", ""),
+            Triple("Açúcares adicionados (g)", "0", "0"),
+            Triple("Proteínas (g)", "19", "38"),
+            Triple("Gorduras totais (g)", "5,7", "9"),
+            Triple("Gorduras saturadas (g)", "1,8", "9"),
+            Triple("Gorduras trans (g)", "0", "0"),
+            Triple("Fibras alimentares (g)", "0", "0"),
+            Triple("Sódio (mg)", "97", "5")
+        )
+
+        val spatialLines = mutableListOf<NutritionLabelOcrParser.SpatialLine>()
+        spatialLines.add(tiltedLine("N/ORMAÇÃO NUTRICIONAL", 240, 60, 260, 24))
+        spatialLines.add(tiltedLine("Porções por embalagem: 8", 240, 88, 240, 18))
+        spatialLines.add(tiltedLine("Porção: 100 g de parte comestível (1/2 unidade)", 260, 112, 300, 18))
+        spatialLines.add(tiltedLine("100 g", 440, 140, 60, 18))
+        spatialLines.add(tiltedLine("%VD*", 515, 140, 50, 18))
+
+        rows.forEachIndexed { idx, (label, val100, vd) ->
+            val y = 170 + idx * 28
+            spatialLines.add(tiltedLine(label, 220, y, 220, 20))
+            spatialLines.add(tiltedLine(val100, 440, y, 50, 20))
+            if (vd.isNotEmpty()) {
+                spatialLines.add(tiltedLine(vd, 515, y, 40, 20))
+            }
+        }
+
+        // Add perpendicular -90° vertical sidebar text on the right
+        spatialLines.add(tiltedLine("INFORMAÇÃO DE PREPARO, USO E CONSERVAÇÃO", 580, 260, 20, 260, angle = -90f))
+
+        val reconstructed = NutritionLabelOcrParser.reconstructSpatialRows(spatialLines)
+        val parsed = NutritionLabelOcrParser.parse(reconstructed.joinToString("\n"))
+
+        assertEquals("Nutrition Facts Product", parsed.suggestedName)
+        assertEquals(100.0, parsed.servingWeightGrams, 0.01)
+        assertEquals(125, parsed.calories)
+        assertEquals(19.0, parsed.proteinGrams, 0.01)
+        assertEquals(0.0, parsed.carbsGrams, 0.01)
+        assertEquals(5.7, parsed.fatGrams, 0.01)
+        assertEquals(1.8, parsed.saturatedFatGrams, 0.01)
+        assertEquals(0.0, parsed.fiberGrams, 0.01)
+        assertEquals(97.0, parsed.sodiumMg, 0.01)
+    }
 }

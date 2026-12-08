@@ -628,10 +628,12 @@ private fun processLiveFrame(
                 val text = visionText.text
                 if (text.isNotBlank()) {
                     val lower = text.lowercase()
-                    if (lower.contains("calories") || lower.contains("nutrition") || lower.contains("protein") ||
-                        lower.contains("proteina") || lower.contains("fat") || lower.contains("energia") ||
-                        lower.contains("lipido") || lower.contains("hidratos") || lower.contains("gordura") ||
-                        lower.contains("sal") || lower.contains("glucide") || lower.contains("fett") ||
+                    if (lower.contains("calories") || lower.contains("nutrition") || lower.contains("nutricional") ||
+                        lower.contains("protein") || lower.contains("proteina") || lower.contains("fat") ||
+                        lower.contains("energia") || lower.contains("energetico") || lower.contains("energético") ||
+                        lower.contains("lipido") || lower.contains("hidratos") || lower.contains("carboidrato") ||
+                        lower.contains("gordura") || lower.contains("sal") || lower.contains("sodio") ||
+                        lower.contains("sódio") || lower.contains("glucide") || lower.contains("fett") ||
                         lower.contains("brennwert") || lower.contains("quilocalori")
                     ) {
                         val parsed = NutritionLabelOcrParser.parseVisionText(visionText)

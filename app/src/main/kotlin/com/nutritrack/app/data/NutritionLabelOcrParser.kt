@@ -68,33 +68,53 @@ data class ParsedNutritionLabel(
 
 object NutritionLabelOcrParser {
 
-    private data class SpatialLine(
+    internal data class SpatialLine(
         val text: String,
-        val bbox: Rect,
-        val top: Int = bbox.top,
-        val bottom: Int = bbox.bottom,
-        val left: Int = bbox.left,
-        val right: Int = bbox.right,
-        val height: Int = max(1, bbox.bottom - bbox.top),
-        val centerY: Int = (bbox.top + bbox.bottom) / 2
+        val left: Int,
+        val top: Int,
+        val right: Int,
+        val bottom: Int,
+        val angleDeg: Float = 0f
+    ) {
+        constructor(text: String, bbox: Rect, angleDeg: Float = 0f) : this(
+            text = text,
+            left = bbox.left,
+            top = bbox.top,
+            right = bbox.right,
+            bottom = bbox.bottom,
+            angleDeg = angleDeg
+        )
+
+        val height: Int = max(1, bottom - top)
+        val centerX: Double = (left + right) / 2.0
+        val centerY: Double = (top + bottom) / 2.0
+    }
+
+    private data class DeskewedLine(
+        val text: String,
+        val x: Double,
+        val y: Double,
+        val height: Double,
+        val left: Double,
+        val right: Double
     )
 
-    private class SpatialRow(val initialLine: SpatialLine) {
+    private class SpatialRow(val initialLine: DeskewedLine) {
         val lines = mutableListOf(initialLine)
-        var top: Int = initialLine.top
-        var bottom: Int = initialLine.bottom
+        var minY: Double = initialLine.y - initialLine.height / 2.0
+        var maxY: Double = initialLine.y + initialLine.height / 2.0
         val averageCenterY: Double
-            get() = lines.map { it.centerY }.average()
+            get() = lines.map { it.y }.average()
         val averageHeight: Double
             get() = lines.map { it.height }.average()
 
-        fun matches(line: SpatialLine): Boolean {
-            val vOverlap = min(bottom, line.bottom) - max(top, line.top)
-            val minHeight = min(averageHeight, line.height.toDouble())
-            if (minHeight > 0 && vOverlap / minHeight > 0.25) return true
+        fun matches(line: DeskewedLine): Boolean {
+            val lineTop = line.y - line.height / 2.0
+            val lineBottom = line.y + line.height / 2.0
+            val vOverlap = min(maxY, lineBottom) - max(minY, lineTop)
+            val minHeight = min(averageHeight, line.height)
+            if (minHeight > 0 && vOverlap / minHeight > 0.30) return true
 
-            // Sub-nutrient multi-line wrap e.g. "lípidos >" then "saturados" directly beneath,
-            // or "hidratos de" then "carbono >" then "açúcares"
             val rowHasWrapMarker = lines.any {
                 val t = it.text.trim().lowercase(Locale.US)
                 t.endsWith(">") || t.endsWith("de") || t.endsWith("of")
@@ -108,28 +128,103 @@ object NutritionLabelOcrParser {
                     line.text.contains("of which", ignoreCase = true)
                 )
 
-            if (isSubLabelContinuation && line.top <= bottom + 25 && line.bottom >= top - 25) {
+            if (isSubLabelContinuation && lineTop <= maxY + 25.0 && lineBottom >= minY - 25.0) {
                 return true
             }
 
-            return abs(line.centerY - averageCenterY) <= max(averageHeight, line.height.toDouble()) * 0.65
+            return abs(line.y - averageCenterY) <= max(averageHeight, line.height) * 0.52
         }
 
-        fun add(line: SpatialLine) {
+        fun add(line: DeskewedLine) {
             lines.add(line)
-            top = min(top, line.top)
-            bottom = max(bottom, line.bottom)
+            minY = min(minY, line.y - line.height / 2.0)
+            maxY = max(maxY, line.y + line.height / 2.0)
         }
 
         fun toRowText(): String {
-            return lines.sortedBy { it.left }.joinToString(" ") { it.text }
+            return lines.sortedBy { it.x }.joinToString(" ") { it.text }
         }
     }
 
     /**
-     * Parse directly from ML Kit Text with 2D spatial row clustering.
-     * Accurately reconstructs multi-column tables (e.g. supermarket retail app screenshots,
-     * side-by-side nutrition fact columns) into unified horizontal rows before parsing.
+     * Reconstructs 2D ML Kit lines into horizontal table rows with:
+     * 1. Dominant-angle detection & perpendicular sidebar filtering (drops 90° side text).
+     * 2. Coordinate deskewing by -theta so tilted/angled photos become perfectly horizontal.
+     * 3. Optional %VD column exclusion when a %VD header is detected.
+     */
+    internal fun reconstructSpatialRows(spatialLines: List<SpatialLine>): List<String> {
+        if (spatialLines.isEmpty()) return emptyList()
+
+        // 1. Estimate table tilt angle from nutrition keyword lines (or all horizontal-ish lines)
+        val nutritionLines = spatialLines.filter { sl ->
+            val n = normalize(sl.text)
+            n.contains("energetico") || n.contains("energia") || n.contains("carboidrato") ||
+                n.contains("proteina") || n.contains("gordura") || n.contains("sodio") ||
+                n.contains("calories") || n.contains("protein") || n.contains("lipido") ||
+                n.contains("nutricional") || n.contains("nutrition")
+        }
+        val angleSource = if (nutritionLines.isNotEmpty()) nutritionLines else spatialLines
+        val sortedAngles = angleSource.map { it.angleDeg }.sorted()
+        val dominantAngleDeg = sortedAngles[sortedAngles.size / 2]
+
+        // Filter out perpendicular sidebar text (e.g. 90° vertical cooking/storage instructions)
+        val alignedLines = spatialLines.filter { sl ->
+            val diff = abs(sl.angleDeg - dominantAngleDeg)
+            val wrappedDiff = min(diff, abs(360f - diff))
+            wrappedDiff <= 35f
+        }.ifEmpty { spatialLines }
+
+        // 2. Deskew every line's (centerX, centerY) by -dominantAngleDeg
+        val rad = Math.toRadians(-dominantAngleDeg.toDouble())
+        val cosA = kotlin.math.cos(rad)
+        val sinA = kotlin.math.sin(rad)
+
+        val deskewed = alignedLines.map { sl ->
+            val rx = sl.centerX * cosA - sl.centerY * sinA
+            val ry = sl.centerX * sinA + sl.centerY * cosA
+            val halfW = (sl.right - sl.left) / 2.0
+            DeskewedLine(
+                text = sl.text,
+                x = rx,
+                y = ry,
+                height = sl.height.toDouble(),
+                left = rx - halfW,
+                right = rx + halfW
+            )
+        }
+
+        // 3. Detect if there is a %VD / %DV column on the far right and exclude its pure-number cells
+        val vdHeader = deskewed.firstOrNull { dl ->
+            val n = normalize(dl.text)
+            n.contains("%vd") || n.contains("% vd") || n.contains("%dv") || n == "vd*" || n == "%vd*"
+        }
+        val filteredDeskewed = if (vdHeader != null) {
+            val vdMinX = vdHeader.left - 18.0
+            deskewed.filterNot { dl ->
+                dl.y > vdHeader.y && dl.x >= vdMinX && Regex("""^\d+(?:[.,]\d+)?%?$""").matches(dl.text.trim())
+            }
+        } else {
+            deskewed
+        }
+
+        // 4. Sort vertically top-to-bottom by deskewed Y and cluster into horizontal rows
+        val sortedByY = filteredDeskewed.sortedBy { it.y }
+        val rows = mutableListOf<SpatialRow>()
+        for (dLine in sortedByY) {
+            val matchingRow = rows.minByOrNull { abs(it.averageCenterY - dLine.y) }?.takeIf { it.matches(dLine) }
+            if (matchingRow != null) {
+                matchingRow.add(dLine)
+            } else {
+                rows.add(SpatialRow(dLine))
+            }
+        }
+
+        return rows.sortedBy { it.averageCenterY }.map { it.toRowText() }
+    }
+
+    /**
+     * Parse directly from ML Kit Text with tilt-corrected 2D spatial row clustering.
+     * Accurately reconstructs tilted/curved multi-column nutrition tables into unified horizontal rows.
      */
     fun parseVisionText(visionText: Text): ParsedNutritionLabel {
         val spatialLines = mutableListOf<SpatialLine>()
@@ -138,7 +233,16 @@ object NutritionLabelOcrParser {
                 val txt = line.text.trim()
                 val bbox = line.boundingBox ?: block.boundingBox ?: Rect(0, 0, 100, 20)
                 if (txt.isNotBlank()) {
-                    spatialLines.add(SpatialLine(txt, bbox))
+                    // Compute precise tilt angle from cornerPoints if available, else ML Kit line.angle
+                    val corners = line.cornerPoints
+                    val angleDeg = if (corners != null && corners.size >= 2) {
+                        val dx = (corners[1].x - corners[0].x).toDouble()
+                        val dy = (corners[1].y - corners[0].y).toDouble()
+                        if (dx != 0.0 || dy != 0.0) Math.toDegrees(kotlin.math.atan2(dy, dx)).toFloat() else line.angle
+                    } else {
+                        line.angle
+                    }
+                    spatialLines.add(SpatialLine(txt, bbox, angleDeg))
                 }
             }
         }
@@ -147,22 +251,8 @@ object NutritionLabelOcrParser {
             return parse(visionText.text)
         }
 
-        // Sort vertically top to bottom
-        spatialLines.sortBy { it.top }
-
-        // Group into spatial horizontal rows
-        val rows = mutableListOf<SpatialRow>()
-        for (sLine in spatialLines) {
-            val matchingRow = rows.find { it.matches(sLine) }
-            if (matchingRow != null) {
-                matchingRow.add(sLine)
-            } else {
-                rows.add(SpatialRow(sLine))
-            }
-        }
-
-        // Reconstruct unified text lines
-        val reconstructedLines = rows.map { it.toRowText() }
+        // Reconstruct tilt-corrected unified text lines
+        val reconstructedLines = reconstructSpatialRows(spatialLines)
         val reconstructedText = reconstructedLines.joinToString("\n")
 
         // Parse reconstructed spatial text
@@ -601,10 +691,11 @@ object NutritionLabelOcrParser {
 
     private fun isValidProductName(norm: String): Boolean {
         if (norm.length !in 3..45) return false
+        if (Regex("""^\d+(?:[.,]\d+)?\s*(?:g|ml|mg|kcal|kj)\b.*""").matches(norm)) return false
         val blacklisted = listOf(
-            "nutrition", "facts", "declaracao", "informacao", "informacion", "tabela",
+            "nutrition", "facts", "declaracao", "informacao", "ormacao", "informacion", "nutricional", "tabela",
             "comprar", "brinquedos", "procura", "carrinho", "adicionar", "pesquisar",
-            "legal", "energia", "energetico", "lipido", "hidratos", "carboidrato", "proteina", "sal", "gordura",
+            "legal", "energia", "energetico", "lipido", "hidratos", "carboidrato", "acucar", "azucar", "sugar", "proteina", "sal", "sodio", "sodium", "fibra", "fiber", "gordura",
             "porcao", "porcoes", "embalagem", "parte comestivel", "dose", "serving", "amount",
             "valor", "diario", "referencia", "percentual", "%vd", "12:", "11:",
             "quilocalori", "quilojoule", "grama", "miligrama", "grm", "kjo",
