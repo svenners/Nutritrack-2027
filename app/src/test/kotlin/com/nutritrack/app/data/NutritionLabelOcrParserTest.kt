@@ -134,4 +134,87 @@ class NutritionLabelOcrParserTest {
         assertEquals(8.0, parsed.fiberGrams, 0.01)
         assertEquals(450.0, parsed.sodiumMg, 0.01)
     }
+
+    @Test
+    fun parse_brazilianAnvisaLabelRowFormat() {
+        val label = """
+            INFORMAÇÃO NUTRICIONAL
+            Porções por embalagem: 8
+            Porção: 100 g de parte comestível (1/2 unidade)
+            100 g %VD*
+            Valor energético (kcal) 125 6
+            Carboidratos (g) 0 0
+            Açúcares totais (g) 0
+            Açúcares adicionados (g) 0 0
+            Proteínas (g) 19 38
+            Gorduras totais (g) 5,7 9
+            Gorduras saturadas (g) 1,8 9
+            Gorduras trans (g) 0 0
+            Fibras alimentares (g) 0 0
+            Sódio (mg) 97 5
+            *Percentual de valores diários fornecidos pela porção.
+        """.trimIndent()
+
+        val parsed = NutritionLabelOcrParser.parse(label)
+        assertEquals(100.0, parsed.servingWeightGrams, 0.01)
+        assertEquals(125, parsed.calories)
+        assertEquals(0.0, parsed.carbsGrams, 0.01)
+        assertEquals(0.0, parsed.sugarsGrams, 0.01)
+        assertEquals(19.0, parsed.proteinGrams, 0.01)
+        assertEquals(5.7, parsed.fatGrams, 0.01)
+        assertEquals(1.8, parsed.saturatedFatGrams, 0.01)
+        assertEquals(0.0, parsed.fiberGrams, 0.01)
+        assertEquals(97.0, parsed.sodiumMg, 0.01)
+    }
+
+    @Test
+    fun parse_brazilianAnvisaLabelSplitColumnarOcrDump() {
+        // Simulates ML Kit reading the left label column and middle 100g column as separate blocks
+        val columnarOcr = """
+            INFORMAÇÃO NUTRICIONAL
+            Porções por embalagem: 8
+            Porção: 100 g de parte comestível (1/2 unidade)
+            Valor energético (kcal)
+            Carboidratos (g)
+            Açúcares totais (g)
+            Açúcares adicionados (g)
+            Proteínas (g)
+            Gorduras totais (g)
+            Gorduras saturadas (g)
+            Gorduras trans (g)
+            Fibras alimentares (g)
+            Sódio (mg)
+            100 g
+            125
+            0
+            0
+            0
+            19
+            5,7
+            1,8
+            0
+            0
+            97
+            %VD*
+            6
+            0
+            0
+            38
+            9
+            9
+            0
+            0
+            5
+        """.trimIndent()
+
+        val parsed = NutritionLabelOcrParser.parse(columnarOcr)
+        assertEquals(100.0, parsed.servingWeightGrams, 0.01)
+        assertEquals(125, parsed.calories)
+        assertEquals(0.0, parsed.carbsGrams, 0.01)
+        assertEquals(19.0, parsed.proteinGrams, 0.01)
+        assertEquals(5.7, parsed.fatGrams, 0.01)
+        assertEquals(1.8, parsed.saturatedFatGrams, 0.01)
+        assertEquals(0.0, parsed.fiberGrams, 0.01)
+        assertEquals(97.0, parsed.sodiumMg, 0.01)
+    }
 }

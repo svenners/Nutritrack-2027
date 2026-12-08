@@ -95,19 +95,24 @@ object NutritionLabelOcrParser {
 
             // Sub-nutrient multi-line wrap e.g. "lípidos >" then "saturados" directly beneath,
             // or "hidratos de" then "carbono >" then "açúcares"
-            val isSubLabelContinuation = line.text.contains("saturad", ignoreCase = true) ||
-                line.text.contains("acucar", ignoreCase = true) ||
-                line.text.contains("açúcar", ignoreCase = true) ||
-                line.text.contains("carbono", ignoreCase = true) ||
-                line.text.contains("dont", ignoreCase = true) ||
-                line.text.contains("of which", ignoreCase = true) ||
-                lines.any { it.text.trim().endsWith(">") }
+            val rowHasWrapMarker = lines.any {
+                val t = it.text.trim().lowercase(Locale.US)
+                t.endsWith(">") || t.endsWith("de") || t.endsWith("of")
+            }
+            val isSubLabelContinuation = rowHasWrapMarker && (
+                line.text.contains("saturad", ignoreCase = true) ||
+                    line.text.contains("acucar", ignoreCase = true) ||
+                    line.text.contains("açúcar", ignoreCase = true) ||
+                    line.text.contains("carbono", ignoreCase = true) ||
+                    line.text.contains("dont", ignoreCase = true) ||
+                    line.text.contains("of which", ignoreCase = true)
+                )
 
             if (isSubLabelContinuation && line.top <= bottom + 25 && line.bottom >= top - 25) {
                 return true
             }
 
-            return abs(line.centerY - averageCenterY) <= max(averageHeight, line.height.toDouble()) * 0.75
+            return abs(line.centerY - averageCenterY) <= max(averageHeight, line.height.toDouble()) * 0.65
         }
 
         fun add(line: SpatialLine) {
@@ -200,8 +205,10 @@ object NutritionLabelOcrParser {
      * (English, Portuguese, Spanish, French, German, Italian, decimal commas, salt-to-sodium conversion).
      */
     fun parse(rawText: String): ParsedNutritionLabel {
+        // Reconstruct split-column tabular OCR dumps (e.g., left nutrient column + right 100g values column)
+        val alignedText = zipColumnarTableIfDetected(rawText)
         // Sanitize out GS1/EDI unit codes like (E14), (GRM), (KJO), (MGM) before parsing
-        val sanitizedRawText = sanitizeInput(rawText)
+        val sanitizedRawText = sanitizeInput(alignedText)
         val lines = sanitizedRawText.lines().map { it.trim() }.filter { it.isNotBlank() }
         val normalizedLines = lines.map { normalize(it) }
         val fullText = normalize(sanitizedRawText)
@@ -221,6 +228,13 @@ object NutritionLabelOcrParser {
         var servingDesc = "100g"
         var candidateName = ""
 
+        var hasFat = false
+        var hasCarbs = false
+        var hasProtein = false
+        var hasSodium = false
+        var hasExplicitSodium = false
+        var hasFiber = false
+
         // Extract Product Candidate Name from top lines (filtering out app UI junk & table headers)
         for (line in lines.take(8)) {
             val norm = normalize(line)
@@ -230,8 +244,8 @@ object NutritionLabelOcrParser {
             }
         }
 
-        // 1. Serving Size & Grams (e.g. "Serving size 2 Tbsp (32g)", "por 100g", "per 100 g", "dose 30g")
-        val servingGramsMatch = Regex("""(?:serving[ \t]*size|portion|por[ \t]+|per[ \t]+|dose|tamanho[ \t]*da[ \t]*por[cç][aã]o)[ \t]*[:=]?[ \t]*.*?(\d+(?:[.,]\d+)?)[ \t]*g\b""", RegexOption.IGNORE_CASE).find(fullText)
+        // 1. Serving Size & Grams (e.g. "Serving size 2 Tbsp (32g)", "Porção: 100 g", "por 100g", "per 100 g", "dose 30g")
+        val servingGramsMatch = Regex("""(?:serving[ \t]*size|portion|porcao|tamanho[ \t]*da[ \t]*porcao|por[ \t]+|per[ \t]+|dose)[ \t]*[:=]?[ \t]*[^\n]{0,30}?(\d+(?:[.,]\d+)?)[ \t]*g\b""", RegexOption.IGNORE_CASE).find(fullText)
             ?: Regex("""\((\d+(?:[.,]\d+)?)[ \t]*g\)""", RegexOption.IGNORE_CASE).find(fullText)
             ?: Regex("""\b(\d+(?:[.,]\d+)?)[ \t]*g\b""", RegexOption.IGNORE_CASE).find(fullText)
         servingGramsMatch?.groupValues?.getOrNull(1)?.let { parseDouble(it) }?.let {
@@ -248,21 +262,29 @@ object NutritionLabelOcrParser {
             val next2Line = normalizedLines.getOrNull(i + 2) ?: ""
             val combinedWindow = "$line $nextLine $next2Line"
 
-            // A. Calories / Energy
-            if (calories == 0 && (line.contains("energia") || line.contains("energy") || line.contains("energie") || line.contains("brennwert") || line.contains("calorie") || line.contains("kcal") || line.contains("quilocalori"))) {
+            // A. Calories / Energy (supports "Valor energético (kcal) 125 6", "Energy 1850 kJ / 440 kcal", "Calories 190")
+            if (calories == 0 && (line.contains("energetico") || line.contains("energia") || line.contains("energy") || line.contains("energie") || line.contains("brennwert") || line.contains("calorie") || line.contains("kcal") || line.contains("quilocalori"))) {
                 // Check dual-unit line e.g. "Energy 1850 kJ / 440 kcal" FIRST so we pick kcal, not kJ!
-                val dualMatch = Regex("""(?:energy|energie|energia|brennwert)[ \t]*.*?/[ \t]*(\d+(?:[.,]\d+)?)[ \t]*kcal""", RegexOption.IGNORE_CASE).find(line)
-                    ?: Regex("""(?:energy|energie|energia|brennwert)[ \t]*.*?/[ \t]*(\d+(?:[.,]\d+)?)[ \t]*kcal""", RegexOption.IGNORE_CASE).find(combinedWindow)
+                val dualMatch = Regex("""(?:valor[ \t]*energetico|energetico|energy|energie|energia|brennwert)[ \t]*.*?/[ \t]*(\d+(?:[.,]\d+)?)[ \t]*kcal""", RegexOption.IGNORE_CASE).find(line)
+                    ?: Regex("""(?:valor[ \t]*energetico|energetico|energy|energie|energia|brennwert)[ \t]*.*?/[ \t]*(\d+(?:[.,]\d+)?)[ \t]*kcal""", RegexOption.IGNORE_CASE).find(combinedWindow)
                 if (dualMatch != null) {
                     parseDouble(dualMatch.groupValues[1])?.let { calories = it.roundToInt() }
                 } else {
-                    val kcalMatch = Regex("""(?:energia|energy|energie|brennwert|calorias?|calories?|kcal|quilocalori[ao]s?)[ \t]*[:=-]?[ \t]*(\d+(?:[.,]\d+)?)""", RegexOption.IGNORE_CASE).find(line)
+                    val kcalMatch = Regex("""(?:valor[ \t]*energetico|energetico|energia|energy|energie|brennwert|calorias?|calories?|kcal|quilocalori[ao]s?)(?:[ \t]*\([^)]*\))?[ \t]*[:=-]?[ \t]*(\d+(?:[.,]\d+)?)""", RegexOption.IGNORE_CASE).find(line)
                         ?: Regex("""(\d+(?:[.,]\d+)?)[ \t]*(?:kcal|quilocalori[ao]s?|calorias?|calories?)""", RegexOption.IGNORE_CASE).find(line)
-                        ?: Regex("""(?:energia|energy|energie)[ \t]*.*?(\d+(?:[.,]\d+)?)[ \t]*(?:kcal|quilocalori)""", RegexOption.IGNORE_CASE).find(combinedWindow)
-                    
+                        ?: Regex("""(?:valor[ \t]*energetico|energetico|energia|energy|energie)[ \t]*.*?(\d+(?:[.,]\d+)?)[ \t]*(?:kcal|quilocalori)""", RegexOption.IGNORE_CASE).find(combinedWindow)
+
                     kcalMatch?.groupValues?.getOrNull(1)?.let { parseDouble(it) }?.let {
                         val num = it.roundToInt()
                         if (num > 0) calories = num
+                    }
+
+                    // If number is on next line alone (e.g. "Valor energético (kcal)\n125")
+                    if (calories == 0 && !hasConflictingMacroKeyword(nextLine, listOf("energia", "energetico", "energy", "kcal"))) {
+                        Regex("""^(\d+(?:[.,]\d+)?)\b""").find(nextLine)?.groupValues?.getOrNull(1)?.let { parseDouble(it) }?.let {
+                            val num = it.roundToInt()
+                            if (num > 0) calories = num
+                        }
                     }
 
                     // If only kJ was found (e.g. "1140 kJ" without kcal), convert: kcal = kJ / 4.184
@@ -275,12 +297,13 @@ object NutritionLabelOcrParser {
                 }
             }
 
-            // B. Lipids / Fat (Distinct from Saturated Fat)
+            // B. Lipids / Fat (Distinct from Saturated Fat & Trans Fat)
             val isSaturatedLine = line.contains("saturad") || line.contains("saturate") || line.contains("sature") || line.contains("gesattigte") ||
                 (line.contains(">") && (line.contains("lipido") || line.contains("fat") || line.contains("gordura") || line.contains("grasas")))
+            val isTransLine = line.contains("trans")
             if (isSaturatedLine) {
                 if (saturatedFat == 0.0) {
-                    val c1 = Regex("""(\d+(?:[.,]\d+)?)[ \t]*(?:g|gramas?|g\b)?""", RegexOption.IGNORE_CASE).find(extractNumberAfterKeyword(line, listOf("saturad", "saturate", "sature", "gesattigte", "lipidos >", "lipido >", "fat >", "gordura >", ">")))
+                    val c1 = Regex("""(\d+(?:[.,]\d+)?)[ \t]*(?:g|gramas?|g\b)?""", RegexOption.IGNORE_CASE).find(extractNumberAfterKeyword(line, listOf("saturadas", "saturados", "saturad", "saturate", "sature", "gesattigte", "lipidos >", "lipido >", "fat >", "gordura >", ">")))
                         ?.groupValues?.getOrNull(1)?.let { parseDouble(it) }
                     val c2 = if (!hasConflictingMacroKeyword(nextLine, listOf("saturad", "saturate", "sature", "gesattigte"))) {
                         Regex("""(\d+(?:[.,]\d+)?)""").find(nextLine)?.groupValues?.getOrNull(1)?.let { parseDouble(it) }
@@ -288,12 +311,15 @@ object NutritionLabelOcrParser {
                     val c3 = if (!hasConflictingMacroKeyword(next2Line, listOf("saturad", "saturate", "sature", "gesattigte"))) {
                         Regex("""(\d+(?:[.,]\d+)?)""").find(next2Line)?.groupValues?.getOrNull(1)?.let { parseDouble(it) }
                     } else null
-                    val validSat = listOfNotNull(c1, c2, c3).firstOrNull { it <= 100.0 && (fat == 0.0 || it <= fat) }
+                    val validSat = listOfNotNull(c1, c2, c3).firstOrNull { it <= 100.0 && (!hasFat || fat == 0.0 || it <= fat) }
                     if (validSat != null) saturatedFat = validSat
                 }
-            } else if (fat == 0.0 && isFatLine(line)) {
-                val fatNum = extractNumberFromLineOrNext(line, nextLine, listOf("lipidos", "lipides", "total fat", "fat", "gorduras", "gordura", "grasas", "grasa", "matières grasses", "matieres grasses", "fett", "grassi"))
-                if (fatNum != null && fatNum <= 100.0) fat = fatNum
+            } else if (!isTransLine && !hasFat && isFatLine(line)) {
+                val fatNum = extractNumberFromLineOrNext(line, nextLine, listOf("gorduras totais", "gordura total", "total fat", "lipidos", "lipides", "fat", "gorduras", "gordura", "grasas totales", "grasas", "grasa", "matieres grasses", "fett", "grassi"))
+                if (fatNum != null && fatNum <= 100.0) {
+                    fat = fatNum
+                    hasFat = true
+                }
             }
 
             // C. Carbohydrates (Distinct from Sugars)
@@ -301,8 +327,8 @@ object NutritionLabelOcrParser {
             val isSugarLine = line.contains("acucar") || line.contains("azucar") || line.contains("sugar") || line.contains("sucre") || line.contains("zucker") || line.contains("zuccher") ||
                 (line.contains(">") && (line.contains("carbono") || line.contains("hidrato") || line.contains("carbs") || line.contains("carbohydrate")))
             if (isSugarLine) {
-                if (sugars == 0.0) {
-                    val c1 = Regex("""(\d+(?:[.,]\d+)?)[ \t]*(?:g|gramas?|g\b)?""", RegexOption.IGNORE_CASE).find(extractNumberAfterKeyword(line, listOf("acucar", "azucar", "sugar", "sucre", "zucker", "zuccher", "carbono >", "hidratos >", ">")))
+                if (sugars == 0.0 && !line.contains("adicionado") && !line.contains("added")) {
+                    val c1 = Regex("""(\d+(?:[.,]\d+)?)[ \t]*(?:g|gramas?|g\b)?""", RegexOption.IGNORE_CASE).find(extractNumberAfterKeyword(line, listOf("acucares totais", "acucares", "acucar", "azucar", "sugar", "sucre", "zucker", "zuccher", "carbono >", "hidratos >", ">")))
                         ?.groupValues?.getOrNull(1)?.let { parseDouble(it) }
                     val c2 = if (!hasConflictingMacroKeyword(nextLine, sugarKeywords)) {
                         Regex("""(\d+(?:[.,]\d+)?)""").find(nextLine)?.groupValues?.getOrNull(1)?.let { parseDouble(it) }
@@ -310,43 +336,59 @@ object NutritionLabelOcrParser {
                     val c3 = if (!hasConflictingMacroKeyword(next2Line, sugarKeywords)) {
                         Regex("""(\d+(?:[.,]\d+)?)""").find(next2Line)?.groupValues?.getOrNull(1)?.let { parseDouble(it) }
                     } else null
-                    val validSug = listOfNotNull(c1, c2, c3).firstOrNull { it <= 100.0 && (carbs == 0.0 || it <= carbs) }
+                    val validSug = listOfNotNull(c1, c2, c3).firstOrNull { it <= 100.0 && (!hasCarbs || carbs == 0.0 || it <= carbs) }
                     if (validSug != null) sugars = validSug
                 }
-            } else if (carbs == 0.0 && isCarbsLine(line, nextLine)) {
-                val carbNum = extractNumberFromLineOrNext(line, nextLine, listOf("hidratos de carbono", "hidratos", "carbono", "carbohydrate", "carbohydrates", "carbs", "carboidratos", "carbohidratos", "glucides", "kohlenhydrate", "carboidrati"))
-                if (carbNum != null && carbNum <= 100.0) carbs = carbNum
+            } else if (!hasCarbs && isCarbsLine(line, nextLine)) {
+                val carbNum = extractNumberFromLineOrNext(line, nextLine, listOf("hidratos de carbono", "hidratos", "carbono", "total carbohydrate", "carbohydrate", "carbohydrates", "carbs", "carboidratos", "carbohidratos", "glucides", "kohlenhydrate", "carboidrati"))
+                if (carbNum != null && carbNum <= 100.0) {
+                    carbs = carbNum
+                    hasCarbs = true
+                }
             }
 
             // D. Protein
-            if (protein == 0.0 && isProteinLine(line)) {
+            if (!hasProtein && isProteinLine(line)) {
                 val proNum = extractNumberFromLineOrNext(line, nextLine, listOf("proteinas", "proteina", "protein", "proteins", "proteines", "proteine", "eiweiss", "eiweiß"))
-                if (proNum != null) protein = proNum
+                if (proNum != null) {
+                    protein = proNum
+                    hasProtein = true
+                }
             }
 
             // E. Salt / Sodium
-            if (sodium == 0.0) {
-                if (line.contains("sal ") || line.endsWith("sal") || line.startsWith("sal") || line.contains("salt") || line.contains("sel ") || line.endsWith("sel") || line.contains("salz") || line.contains("sale")) {
+            if (!hasSodium) {
+                if (line.contains("sodio") || line.contains("sodium") || line.contains("natrium")) {
+                    val hasMgHint = line.contains("(mg)") || line.contains(" mg")
+                    val sodMatch = Regex("""(?:sodio|sodium|natrium)(?:[ \t]*\((mg|g)\))?[ \t]*[:=-]?[ \t]*(\d+(?:[.,]\d+)?)[ \t]*(mg|g)?""", RegexOption.IGNORE_CASE).find(line)
+                        ?: Regex("""(?:sodio|sodium|natrium)(?:[ \t]*\((mg|g)\))?[ \t]*[:=-]?[ \t]*(\d+(?:[.,]\d+)?)""", RegexOption.IGNORE_CASE).find(combinedWindow)
+                    sodMatch?.let { match ->
+                        val num = parseDouble(match.groupValues.getOrNull(2)) ?: 0.0
+                        val parenUnit = match.groupValues.getOrNull(1)?.lowercase(Locale.US)?.ifBlank { null }
+                        val suffixUnit = match.groupValues.getOrNull(3)?.lowercase(Locale.US)?.ifBlank { null }
+                        val unit = parenUnit ?: suffixUnit ?: if (hasMgHint) "mg" else if (num < 10.0) "g" else "mg"
+                        sodium = if (unit == "g") num * 1000.0 else num
+                        hasSodium = true
+                        hasExplicitSodium = true
+                    }
+                } else if (line.contains("sal ") || line.endsWith("sal") || line.startsWith("sal") || line.contains("salt") || line.contains("sel ") || line.endsWith("sel") || line.contains("salz") || line.contains("sale")) {
                     val saltGrams = extractNumberFromLineOrNext(line, nextLine, listOf("sal", "salt", "sel", "salz", "sale"))
                     if (saltGrams != null && saltGrams != saturatedFat && saltGrams != fat) {
                         // 1g salt ≈ 400mg sodium (393.4mg)
                         sodium = saltGrams * 393.4
-                    }
-                } else if (line.contains("sodio") || line.contains("sodium") || line.contains("natrium")) {
-                    val sodMatch = Regex("""(?:sodio|sodium|natrium)[ \t]*[:=-]?[ \t]*(\d+(?:[.,]\d+)?)[ \t]*(mg|g)?""", RegexOption.IGNORE_CASE).find(line)
-                        ?: Regex("""(?:sodio|sodium|natrium)[ \t]*[:=-]?[ \t]*(\d+(?:[.,]\d+)?)""", RegexOption.IGNORE_CASE).find(combinedWindow)
-                    sodMatch?.let { match ->
-                        val num = parseDouble(match.groupValues.getOrNull(1)) ?: 0.0
-                        val unit = match.groupValues.getOrNull(2)?.lowercase(Locale.US) ?: if (num < 10.0) "g" else "mg"
-                        sodium = if (unit == "g") num * 1000.0 else num
+                        hasSodium = true
+                        if (line.any { it.isDigit() }) hasExplicitSodium = true
                     }
                 }
             }
 
             // F. Fiber
-            if (fiber == 0.0 && (line.contains("fibra") || line.contains("fiber") || line.contains("fibre") || line.contains("ballaststoff"))) {
-                val fibNum = extractNumberFromLineOrNext(line, nextLine, listOf("fibra", "fibras", "fiber", "fibers", "fibre", "fibres", "ballaststoffe"))
-                if (fibNum != null) fiber = fibNum
+            if (!hasFiber && (line.contains("fibra") || line.contains("fiber") || line.contains("fibre") || line.contains("ballaststoff"))) {
+                val fibNum = extractNumberFromLineOrNext(line, nextLine, listOf("fibras alimentares", "fibra alimentar", "dietary fiber", "fibra", "fibras", "fiber", "fibers", "fibre", "fibres", "ballaststoffe"))
+                if (fibNum != null) {
+                    fiber = fibNum
+                    hasFiber = true
+                }
             }
 
             // G. Micronutrients: Potassium, Calcium, Iron
@@ -363,9 +405,9 @@ object NutritionLabelOcrParser {
 
         // Global fallback regexes across entire fullText if any macro was not captured
         if (calories == 0) {
-            val globalCal = Regex("""(?:energia|energy|energie|valore[ \t]*energetico|valor[ \t]*energetico|brennwert)[ \t]*[:=-]?[ \t]*(\d+(?:[.,]\d+)?)[ \t]*(?:kcal|quilocalori)?""", RegexOption.IGNORE_CASE).find(fullText)
+            val globalCal = Regex("""(?:valor[ \t]*energetico|valore[ \t]*energetico|energetico|energia|energy|energie|brennwert)(?:[ \t]*\([^)]*\))?[ \t]*[:=-]?[ \t]*(\d+(?:[.,]\d+)?)[ \t]*(?:kcal|quilocalori)?""", RegexOption.IGNORE_CASE).find(fullText)
                 ?: Regex("""(\d+(?:[.,]\d+)?)[ \t]*(?:kcal|quilocalori)""", RegexOption.IGNORE_CASE).find(fullText)
-                ?: Regex("""(?:calories?|calorias?|kcal)[ \t]*[:=-]?[ \t]*(\d+(?:[.,]\d+)?)""", RegexOption.IGNORE_CASE).find(fullText)
+                ?: Regex("""(?:calories?|calorias?|kcal)(?:[ \t]*\([^)]*\))?[ \t]*[:=-]?[ \t]*(\d+(?:[.,]\d+)?)""", RegexOption.IGNORE_CASE).find(fullText)
             globalCal?.groupValues?.getOrNull(1)?.let { parseDouble(it) }?.let { calories = it.roundToInt() }
         }
 
@@ -385,39 +427,41 @@ object NutritionLabelOcrParser {
             }
         }
 
-        // Column-sequence fallback for columnar table dumps (where label column is separated from numbers column)
-        if (calories == 0 || fat == 0.0 || saturatedFat == 0.0 || carbs == 0.0 || protein == 0.0 || sodium == 0.0) {
+        // Column-sequence fallback ONLY for truly missing values (never overwrite explicit Sódio/Sodium or already-parsed macros!)
+        if (calories == 0 || !hasFat || !hasCarbs || !hasProtein || !hasExplicitSodium) {
             val candidateFloats = standaloneNumbers.filter { it != calories.toDouble() }.toMutableList()
             // In retail tables, salt is at the very end of the numbers column and is small (typically <= 5g)
-            if (candidateFloats.isNotEmpty() && candidateFloats.last() <= 5.0) {
+            if (!hasExplicitSodium && candidateFloats.isNotEmpty() && candidateFloats.last() <= 5.0) {
                 val saltCandidate = candidateFloats.removeAt(candidateFloats.lastIndex)
                 sodium = saltCandidate * 393.4
+                hasSodium = true
             }
-            if (fat == 0.0 && candidateFloats.isNotEmpty()) {
+            if (!hasFat && candidateFloats.isNotEmpty()) {
                 fat = candidateFloats.removeAt(0)
+                hasFat = true
             }
             if (saturatedFat == 0.0 && candidateFloats.isNotEmpty()) {
                 saturatedFat = candidateFloats.removeAt(0)
             }
         }
 
-        if (fat == 0.0) {
-            val globalFat = Regex("""(?:total[ \t]*fat|fat|lipidos?|lipides?|gorduras?[ \t]*totais|gorduras?|grasas?[ \t]*totales|grasas?)[ \t]*[:=-]?[ \t]*(\d+(?:[.,]\d+)?)[ \t]*(?:g|gramas?|g\b)?""", RegexOption.IGNORE_CASE).find(fullText)
+        if (!hasFat) {
+            val globalFat = Regex("""(?:total[ \t]*fat|fat|lipidos?|lipides?|gorduras?[ \t]*totais|gorduras?|grasas?[ \t]*totales|grasas?)(?:[ \t]*\([^)]*\))?[ \t]*[:=-]?[ \t]*(\d+(?:[.,]\d+)?)[ \t]*(?:g|gramas?|g\b)?""", RegexOption.IGNORE_CASE).find(fullText)
             globalFat?.groupValues?.getOrNull(1)?.let { parseDouble(it) }?.let { fat = it }
         }
 
-        if (carbs == 0.0) {
-            val globalCarbs = Regex("""(?:total[ \t]*carbohydrate|carbohydrates?|carbs?|hidratos?[ \t]*de[ \t]*carbono|carboidratos?|carbohidratos?|glucides?|kohlenhydrate)[ \t]*[:=-]?[ \t]*(\d+(?:[.,]\d+)?)[ \t]*(?:g|gramas?|g\b)?""", RegexOption.IGNORE_CASE).find(fullText)
+        if (!hasCarbs) {
+            val globalCarbs = Regex("""(?:total[ \t]*carbohydrate|carbohydrates?|carbs?|hidratos?[ \t]*de[ \t]*carbono|carboidratos?|carbohidratos?|glucides?|kohlenhydrate)(?:[ \t]*\([^)]*\))?[ \t]*[:=-]?[ \t]*(\d+(?:[.,]\d+)?)[ \t]*(?:g|gramas?|g\b)?""", RegexOption.IGNORE_CASE).find(fullText)
             globalCarbs?.groupValues?.getOrNull(1)?.let { parseDouble(it) }?.let { carbs = it }
         }
 
-        if (protein == 0.0) {
-            val globalPro = Regex("""(?:protein|proteins?|prote[ií]nas?|prot[eé]ines?|proteine|eiwei[sß])[ \t]*[:=-]?[ \t]*(\d+(?:[.,]\d+)?)[ \t]*(?:g|gramas?|g\b)?""", RegexOption.IGNORE_CASE).find(fullText)
+        if (!hasProtein) {
+            val globalPro = Regex("""(?:protein|proteins?|prote[ií]nas?|prot[eé]ines?|proteine|eiwei[sß])(?:[ \t]*\([^)]*\))?[ \t]*[:=-]?[ \t]*(\d+(?:[.,]\d+)?)[ \t]*(?:g|gramas?|g\b)?""", RegexOption.IGNORE_CASE).find(fullText)
             globalPro?.groupValues?.getOrNull(1)?.let { parseDouble(it) }?.let { protein = it }
         }
 
-        if (sodium == 0.0) {
-            val globalSal = Regex("""\b(?:sal|salt|sel|salz|sale)[ \t]*[:=-]?[ \t]*(\d+(?:[.,]\d+)?)[ \t]*(?:g|gramas?|g\b)?""", RegexOption.IGNORE_CASE).find(fullText)
+        if (!hasSodium) {
+            val globalSal = Regex("""\b(?:sal|salt|sel|salz|sale)(?:[ \t]*\([^)]*\))?[ \t]*[:=-]?[ \t]*(\d+(?:[.,]\d+)?)[ \t]*(?:g|gramas?|g\b)?""", RegexOption.IGNORE_CASE).find(fullText)
             globalSal?.groupValues?.getOrNull(1)?.let { parseDouble(it) }?.let { sodium = it * 393.4 }
         }
 
@@ -445,9 +489,66 @@ object NutritionLabelOcrParser {
         )
     }
 
+    /**
+     * Detects split-column ML Kit OCR output where a vertical block of nutrient label lines
+     * (without numbers) is followed by a vertical block of numeric value lines (optionally starting
+     * with a "100 g" column header), and zips them 1-to-1 into "label value" rows.
+     */
+    private fun zipColumnarTableIfDetected(rawText: String): String {
+        val rawLines = rawText.lines().map { it.trim() }.filter { it.isNotBlank() }
+        if (rawLines.size < 8) return rawText
+
+        val nutrientLabelIndices = mutableListOf<Int>()
+        for (i in rawLines.indices) {
+            val norm = normalize(rawLines[i])
+            val hasDigit = norm.any { it.isDigit() }
+            val isNutrientRow = !hasDigit && (
+                norm.contains("energetico") || norm.contains("energia") || norm.contains("carboidrato") ||
+                    norm.contains("acucar") || norm.contains("proteina") || norm.contains("gordura") ||
+                    norm.contains("fibra") || norm.contains("sodio") || norm.contains("sodium")
+                )
+            if (isNutrientRow) {
+                nutrientLabelIndices.add(i)
+            }
+        }
+
+        // Need at least 5 consecutive/clustered label-only rows to confirm columnar OCR dump
+        if (nutrientLabelIndices.size < 5) return rawText
+        val lastLabelIdx = nutrientLabelIndices.last()
+
+        // Collect standalone numeric lines appearing after the label block (skipping "100 g" / "%VD" headers)
+        val numericValues = mutableListOf<String>()
+        val numOnlyRegex = Regex("""^\d+(?:[.,]\d+)?$""")
+        val headerRegex = Regex("""^(?:100\s*g|%\s*vd\*?|por\s*100\s*g)$""", RegexOption.IGNORE_CASE)
+
+        for (i in (lastLabelIdx + 1) until rawLines.size) {
+            val line = rawLines[i]
+            if (headerRegex.matches(line)) continue
+            if (numOnlyRegex.matches(line)) {
+                numericValues.add(line)
+                if (numericValues.size == nutrientLabelIndices.size) break
+            } else if (numericValues.isNotEmpty()) {
+                break
+            }
+        }
+
+        if (numericValues.size != nutrientLabelIndices.size) return rawText
+
+        val zipped = StringBuilder()
+        // Preserve non-label header lines (e.g. serving size "Porção: 100 g")
+        val labelIdxSet = nutrientLabelIndices.toSet()
+        for (i in 0 until lastLabelIdx) {
+            if (i !in labelIdxSet) zipped.appendLine(rawLines[i])
+        }
+        for (k in nutrientLabelIndices.indices) {
+            zipped.appendLine("${rawLines[nutrientLabelIndices[k]]} ${numericValues[k]}")
+        }
+        return zipped.toString()
+    }
+
     private fun sanitizeInput(text: String): String {
-        // Strip EDI/GS1 unit codes like (E14), (GRM), (KJO), (MGM) so digits in codes (e.g. 14 in E14) aren't mistaken for macro quantities
-        return text.replace(Regex("""\([A-Z]{1,3}\d{0,3}\)""", RegexOption.IGNORE_CASE), " ")
+        // Strip EDI/GS1 unit codes like (E14), (GRM), (KJO), (MGM) while keeping (mg)/(g)/(kcal) unit cues intact
+        return text.replace(Regex("""\((?:E\d{2}|GRM|KJO|MGM|KGM|LTR|MLT)\)""", RegexOption.IGNORE_CASE), " ")
             .replace(Regex("""\bE\d{2}\b""", RegexOption.IGNORE_CASE), " ")
     }
 
@@ -462,7 +563,7 @@ object NutritionLabelOcrParser {
     }
 
     private fun isFatLine(line: String): Boolean {
-        if (line.contains("saturad") || line.contains("saturate") || line.contains("sature") || line.contains(">")) return false
+        if (line.contains("saturad") || line.contains("saturate") || line.contains("sature") || line.contains("trans") || line.contains(">")) return false
         return line.contains("lipido") || line.contains("lipide") || line.contains("fat") || line.contains("gordura") || line.contains("grasa") || line.contains("fett") || line.contains("grassi")
     }
 
@@ -480,6 +581,7 @@ object NutritionLabelOcrParser {
             val idx = line.indexOf(kw)
             if (idx != -1) {
                 return line.substring(idx + kw.length)
+                    .replace(Regex("""^\s*\([^)]*\)"""), "")
             }
         }
         return line
@@ -502,9 +604,11 @@ object NutritionLabelOcrParser {
         val blacklisted = listOf(
             "nutrition", "facts", "declaracao", "informacao", "informacion", "tabela",
             "comprar", "brinquedos", "procura", "carrinho", "adicionar", "pesquisar",
-            "legal", "energia", "lipido", "hidratos", "proteina", "sal", "gordura",
-            "porcao", "dose", "serving", "amount", "valor", "diario", "referencia", "12:", "11:",
-            "quilocalori", "quilojoule", "grama", "miligrama", "grm", "kjo"
+            "legal", "energia", "energetico", "lipido", "hidratos", "carboidrato", "proteina", "sal", "gordura",
+            "porcao", "porcoes", "embalagem", "parte comestivel", "dose", "serving", "amount",
+            "valor", "diario", "referencia", "percentual", "%vd", "12:", "11:",
+            "quilocalori", "quilojoule", "grama", "miligrama", "grm", "kjo",
+            "conservacao", "sem uso de", "hormonio", "legislacao", "preparo", "refrigerado", "manuseado"
         )
         for (bad in blacklisted) {
             if (norm.contains(bad)) return false
@@ -514,7 +618,7 @@ object NutritionLabelOcrParser {
 
     private fun hasConflictingMacroKeyword(text: String, allowedKeywords: List<String>): Boolean {
         val norm = normalize(text)
-        val allMacroKeywords = listOf("hidratos", "carbono", "carbohydrate", "carb", "proteina", "protein", "sal", "salt", "sel", "energia", "energy", "calorie", "kcal")
+        val allMacroKeywords = listOf("hidratos", "carbono", "carboidrato", "carbohydrate", "carb", "proteina", "protein", "gordura", "sal", "salt", "sel", "sodio", "sodium", "fibra", "energia", "energetico", "energy", "calorie", "kcal")
         for (kw in allMacroKeywords) {
             if (norm.contains(kw) && allowedKeywords.none { it.contains(kw) }) return true
         }
