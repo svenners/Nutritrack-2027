@@ -13,13 +13,15 @@ import kotlin.math.max
 import kotlin.math.roundToInt
 
 /**
- * Multimodal AI Vision nutrition label reader powered by Google Gemini (gemini-2.5-flash).
+ * Multimodal AI Vision nutrition label reader powered by Google Gemini (gemini-3.8-flash).
  * When the user configures a Gemini API key in Settings, gallery & camera label photos are
  * analyzed with full visual table understanding (handling curved, creased, tilted, and
  * multi-column international labels with near-100% accuracy).
  * Automatically falls back to on-device ML Kit OCR when no API key is configured or offline.
  */
 object GeminiLabelVisionService {
+
+    private const val MODEL_ID = "gemini-3.8-flash"
 
     @Volatile
     var apiKey: String? = null
@@ -86,17 +88,20 @@ object GeminiLabelVisionService {
                 put(
                     "generationConfig",
                     JSONObject()
-                        .put("temperature", 0.0)
                         .put("responseMimeType", "application/json")
+                        .put(
+                            "thinkingConfig",
+                            JSONObject().put("thinkingLevel", "LOW")
+                        )
                 )
             }
 
-            val url = URL("https://generativelanguage.googleapis.com/v1beta/models/gemini-2.5-flash:generateContent?key=$key")
+            val url = URL("https://generativelanguage.googleapis.com/v1beta/models/$MODEL_ID:generateContent?key=$key")
             val conn = (url.openConnection() as HttpURLConnection).apply {
                 requestMethod = "POST"
                 doOutput = true
                 connectTimeout = 12_000
-                readTimeout = 20_000
+                readTimeout = 25_000
                 setRequestProperty("Content-Type", "application/json; charset=UTF-8")
             }
 
@@ -108,14 +113,23 @@ object GeminiLabelVisionService {
 
             val responseText = conn.inputStream.bufferedReader().use { it.readText() }
             val root = JSONObject(responseText)
-            val textContent = root.optJSONArray("candidates")
+            val parts = root.optJSONArray("candidates")
                 ?.optJSONObject(0)
                 ?.optJSONObject("content")
                 ?.optJSONArray("parts")
-                ?.optJSONObject(0)
-                ?.optString("text")
-                ?.trim()
                 ?: return@withContext null
+
+            var textContent: String? = null
+            for (i in 0 until parts.length()) {
+                val part = parts.optJSONObject(i) ?: continue
+                if (part.optBoolean("thought", false)) continue
+                val text = part.optString("text", "").trim()
+                if (text.isNotEmpty()) {
+                    textContent = text
+                    break
+                }
+            }
+            if (textContent == null) return@withContext null
 
             val cleanedJson = textContent
                 .removePrefix("```json")
