@@ -9,6 +9,7 @@ import org.json.JSONObject
 import java.net.HttpURLConnection
 import java.net.URL
 import java.net.URLEncoder
+import java.text.Normalizer
 import kotlin.math.roundToInt
 
 enum class UsdaHealthStatus {
@@ -30,9 +31,9 @@ data class UsdaStatus(
 
 /**
  * Connects to publicly available, free nutrition databases:
- * 1. Open Food Facts API (https://world.openfoodfacts.org) for barcode & text search (CC-BY-SA / ODbL).
+ * 1. Open Food Facts API (https://world.openfoodfacts.org & https://br.openfoodfacts.org) for barcode & text search (CC-BY-SA / ODbL).
  * 2. USDA FoodData Central Public API (Public Domain CC0).
- * 3. Built-in verified offline catalog of USDA & Open Food Facts items for instant/offline lookup.
+ * 3. Built-in verified offline catalog of USDA, Open Food Facts, and Brazilian / Zona Sul items for instant/offline lookup.
  */
 object PublicFoodDataSource {
 
@@ -43,7 +44,7 @@ object PublicFoodDataSource {
     var customApiKey: String? = null
 
     val verifiedCatalog: List<FoodItem> by lazy {
-        ProduceCatalog.items + RawFoodsCatalog.items + FastFoodCatalog.items + listOf(
+        BrazilFoodsCatalog.items + ProduceCatalog.items + RawFoodsCatalog.items + FastFoodCatalog.items + listOf(
         FoodItem(
             id = "usda_171705",
             name = "Haas Avocado",
@@ -576,19 +577,37 @@ object PublicFoodDataSource {
         return items.sortedByDescending { scoreFoodItem(it, trimmed, tokens) }
     }
 
+    private fun stripDiacritics(input: String): String {
+        val normalized = Normalizer.normalize(input, Normalizer.Form.NFD)
+        return normalized.replace(Regex("\\p{InCombiningDiacriticalMarks}+"), "").lowercase()
+    }
+
     fun searchLocalCatalog(query: String, filterCategory: String = "All"): List<FoodItem> {
         val trimmed = query.trim().lowercase()
-        val tokens = normalizeFoodSearchTokens(trimmed)
+        val strippedQuery = stripDiacritics(trimmed)
+        val tokens = normalizeFoodSearchTokens(strippedQuery)
         val filtered = verifiedCatalog.filter { item ->
-            val matchesQuery = trimmed.isEmpty() ||
+            val nameNorm = stripDiacritics(item.name)
+            val brandNorm = stripDiacritics(item.brandOrSource)
+            val catNorm = stripDiacritics(item.category)
+            val matchesQuery = strippedQuery.isEmpty() ||
                 tokens.any { token ->
-                    item.name.lowercase().contains(token) ||
-                    item.brandOrSource.lowercase().contains(token) ||
-                    item.category.lowercase().contains(token) ||
+                    nameNorm.contains(token) ||
+                    brandNorm.contains(token) ||
+                    catNorm.contains(token) ||
                     (item.barcode != null && item.barcode.contains(token))
                 }
 
             val matchesFilter = when {
+                filterCategory.contains("Brazil", ignoreCase = true) || filterCategory.contains("Zona Sul", ignoreCase = true) ->
+                    item.category.contains("Brazil", ignoreCase = true) ||
+                    item.category.contains("Zona Sul", ignoreCase = true) ||
+                    item.brandOrSource.contains("Zona Sul", ignoreCase = true) ||
+                    item.brandOrSource.contains("TACO", ignoreCase = true) ||
+                    item.brandOrSource.contains("TBCA", ignoreCase = true) ||
+                    item.brandOrSource.contains("Brazil", ignoreCase = true) ||
+                    (item.barcode?.startsWith("789") == true) ||
+                    (item.barcode?.startsWith("790") == true)
                 filterCategory.contains("Fast Food", ignoreCase = true) ->
                     item.category.contains("Fast Food", ignoreCase = true) ||
                     item.brandOrSource.contains("McDonald", ignoreCase = true) ||
@@ -625,8 +644,8 @@ object PublicFoodDataSource {
     }
 
     /**
-     * Queries both the local verified catalog and the live Open Food Facts + USDA FoodData Central
-     * free APIs so the user always gets rich macro & micronutrient results.
+     * Queries both the local verified catalog and the live Open Food Facts (Brazil + World) +
+     * USDA FoodData Central free APIs so the user always gets rich macro & micronutrient results.
      */
     suspend fun searchPublicDatabases(
         query: String,
@@ -647,23 +666,35 @@ object PublicFoodDataSource {
         }
 
         val remoteResults = mutableListOf<FoodItem>()
-        // 1. Fetch USDA Foundation / SR Legacy first for standard whole foods and fresh produce
+        val isBrazilFilter = filterCategory.contains("Brazil", ignoreCase = true) ||
+            filterCategory.contains("Zona Sul", ignoreCase = true)
+
+        // 1. Fetch Open Food Facts Brazil for Brazilian & Zona Sul packaged products
         try {
-            remoteResults.addAll(fetchUsdaSearch(trimmed))
+            remoteResults.addAll(fetchOpenFoodFactsSearch(trimmed, host = "br.openfoodfacts.org", pageSize = 8))
         } catch (_: Exception) {
             // Gracefully fall back if offline / rate limited
         }
-        // 2. Fetch Fruityvice for fresh fruits
-        try {
-            remoteResults.addAll(fetchFruityviceSearch(trimmed))
-        } catch (_: Exception) {
-            // Gracefully fall back if offline
-        }
-        // 3. Fetch Open Food Facts for branded/packaged products
-        try {
-            remoteResults.addAll(fetchOpenFoodFactsSearch(trimmed))
-        } catch (_: Exception) {
-            // Gracefully fall back if offline
+
+        if (!isBrazilFilter) {
+            // 2. Fetch USDA Foundation / SR Legacy for standard whole foods and fresh produce
+            try {
+                remoteResults.addAll(fetchUsdaSearch(trimmed))
+            } catch (_: Exception) {
+                // Gracefully fall back if offline / rate limited
+            }
+            // 3. Fetch Fruityvice for fresh fruits
+            try {
+                remoteResults.addAll(fetchFruityviceSearch(trimmed))
+            } catch (_: Exception) {
+                // Gracefully fall back if offline
+            }
+            // 4. Fetch Open Food Facts World for international branded/packaged products
+            try {
+                remoteResults.addAll(fetchOpenFoodFactsSearch(trimmed, host = "world.openfoodfacts.org", pageSize = 6))
+            } catch (_: Exception) {
+                // Gracefully fall back if offline
+            }
         }
 
         val combined = (localMatches + remoteResults).distinctBy { it.id }
@@ -672,48 +703,61 @@ object PublicFoodDataSource {
     }
 
     /**
-     * Looks up a barcode via the local verified catalog first, then queries Open Food Facts API v2:
-     * https://world.openfoodfacts.org/api/v2/product/{barcode}.json
+     * Looks up a barcode via the local verified catalog first, then queries Open Food Facts API v2.
+     * For Brazilian GS1 barcodes (789 / 790), prioritizes br.openfoodfacts.org before falling back
+     * to world.openfoodfacts.org.
      */
     suspend fun lookupByBarcode(barcode: String): FoodItem? = withContext(Dispatchers.IO) {
         val cleanCode = barcode.trim()
         verifiedCatalog.firstOrNull { it.barcode == cleanCode }?.let { return@withContext it }
 
-        try {
-            val url = URL("https://world.openfoodfacts.org/api/v2/product/$cleanCode.json")
-            val conn = (url.openConnection() as HttpURLConnection).apply {
-                requestMethod = "GET"
-                connectTimeout = 4500
-                readTimeout = 4500
-                setRequestProperty("User-Agent", "NutriTrackMealPlanner/2.10 (Android; OpenSource)")
-            }
-            if (conn.responseCode == 200) {
-                val body = conn.inputStream.bufferedReader().use { it.readText() }
-                val root = JSONObject(body)
-                if (root.optInt("status", 0) == 1) {
-                    val product = root.optJSONObject("product")
-                    if (product != null) {
-                        return@withContext parseOpenFoodFactsProduct(product, cleanCode)
+        val hosts = if (cleanCode.startsWith("789") || cleanCode.startsWith("790")) {
+            listOf("br.openfoodfacts.org", "world.openfoodfacts.org")
+        } else {
+            listOf("world.openfoodfacts.org", "br.openfoodfacts.org")
+        }
+
+        for (host in hosts) {
+            try {
+                val url = URL("https://$host/api/v2/product/$cleanCode.json")
+                val conn = (url.openConnection() as HttpURLConnection).apply {
+                    requestMethod = "GET"
+                    connectTimeout = 4500
+                    readTimeout = 4500
+                    setRequestProperty("User-Agent", "NutriTrackMealPlanner/3.0 (Android; OpenSource)")
+                }
+                if (conn.responseCode == 200) {
+                    val body = conn.inputStream.bufferedReader().use { it.readText() }
+                    val root = JSONObject(body)
+                    if (root.optInt("status", 0) == 1) {
+                        val product = root.optJSONObject("product")
+                        if (product != null) {
+                            parseOpenFoodFactsProduct(product, cleanCode)?.let { return@withContext it }
+                        }
                     }
                 }
+            } catch (_: Exception) {
+                // Try next host or fall through if offline
             }
-        } catch (_: Exception) {
-            // Fall through to deterministic barcode fallback if offline
         }
 
         null
     }
 
-    private fun fetchOpenFoodFactsSearch(query: String): List<FoodItem> {
+    private fun fetchOpenFoodFactsSearch(
+        query: String,
+        host: String = "world.openfoodfacts.org",
+        pageSize: Int = 6
+    ): List<FoodItem> {
         val encoded = URLEncoder.encode(query, "UTF-8")
         val url = URL(
-            "https://world.openfoodfacts.org/cgi/search.pl?search_terms=$encoded&search_simple=1&action=process&json=1&page_size=6"
+            "https://$host/cgi/search.pl?search_terms=$encoded&search_simple=1&action=process&json=1&page_size=$pageSize"
         )
         val conn = (url.openConnection() as HttpURLConnection).apply {
             requestMethod = "GET"
             connectTimeout = 4000
             readTimeout = 4000
-            setRequestProperty("User-Agent", "NutriTrackMealPlanner/2.10 (Android; OpenSource)")
+            setRequestProperty("User-Agent", "NutriTrackMealPlanner/3.0 (Android; OpenSource)")
         }
         if (conn.responseCode != 200) return emptyList()
         val body = conn.inputStream.bufferedReader().use { it.readText() }
@@ -729,18 +773,30 @@ object PublicFoodDataSource {
     }
 
     private fun parseOpenFoodFactsProduct(prod: JSONObject, fallbackCode: String): FoodItem? {
-        val name = prod.optString("product_name").takeIf { it.isNotBlank() } ?: return null
+        val name = prod.optString("product_name").takeIf { it.isNotBlank() }
+            ?: prod.optString("product_name_pt").takeIf { it.isNotBlank() }
+            ?: prod.optString("generic_name_pt").takeIf { it.isNotBlank() }
+            ?: prod.optString("generic_name").takeIf { it.isNotBlank() }
+            ?: return null
         val brand = prod.optString("brands").takeIf { it.isNotBlank() } ?: "Open Food Facts"
         val nutriments = prod.optJSONObject("nutriments") ?: JSONObject()
 
-        val kcal = nutriments.optDouble("energy-kcal_100g", 0.0).roundToInt()
+        val rawKcal = nutriments.optDouble("energy-kcal_100g", 0.0)
+        val rawKj = nutriments.optDouble("energy_100g", 0.0)
+        val kcal = when {
+            rawKcal > 0.0 -> rawKcal.roundToInt()
+            rawKj > 0.0 -> (rawKj / 4.184).roundToInt()
+            else -> 0
+        }
         val protein = nutriments.optDouble("proteins_100g", 0.0)
         val carbs = nutriments.optDouble("carbohydrates_100g", 0.0)
         val fat = nutriments.optDouble("fat_100g", 0.0)
 
         // Open Food Facts stores minerals/vitamins in g per 100g; convert to mg/mcg
         val fiber = nutriments.optDouble("fiber_100g", 0.0)
-        val sodiumMg = nutriments.optDouble("sodium_100g", 0.0) * 1000.0
+        val rawSodiumG = nutriments.optDouble("sodium_100g", 0.0)
+        val rawSaltG = nutriments.optDouble("salt_100g", 0.0)
+        val sodiumMg = if (rawSodiumG > 0.0) rawSodiumG * 1000.0 else rawSaltG * 393.4
         val potassiumMg = nutriments.optDouble("potassium_100g", 0.0) * 1000.0
         val vitCMg = nutriments.optDouble("vitamin-c_100g", 0.0) * 1000.0
         val vitDMcg = nutriments.optDouble("vitamin-d_100g", 0.0) * 1_000_000.0

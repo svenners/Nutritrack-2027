@@ -189,6 +189,7 @@ fun SearchAndScannerScreen(
         coroutineScope.launch {
             val filterParam = when {
                 activeFilter == "Recent" || activeFilter == "Favourites" || activeFilter == "Custom" -> "All"
+                activeFilter.startsWith("Brazil") -> "Brazil / Zona Sul"
                 activeFilter.startsWith("Meat") -> "Meat & Fish"
                 activeFilter.startsWith("Raw") -> "Raw & Whole Foods"
                 activeFilter.startsWith("Fast Food") -> "Fast Food"
@@ -197,6 +198,13 @@ fun SearchAndScannerScreen(
             }
             val matchesFilterItem: (FoodItem) -> Boolean = { item ->
                 when {
+                    filterParam == "Brazil / Zona Sul" -> item.category.contains("Brazil", ignoreCase = true) ||
+                        item.category.contains("Zona Sul", ignoreCase = true) ||
+                        item.brandOrSource.contains("Zona Sul", ignoreCase = true) ||
+                        item.brandOrSource.contains("TACO", ignoreCase = true) ||
+                        item.brandOrSource.contains("TBCA", ignoreCase = true) ||
+                        (item.barcode?.startsWith("789") == true) ||
+                        (item.barcode?.startsWith("790") == true)
                     filterParam == "Meat & Fish" -> item.category.contains("Meat", ignoreCase = true) ||
                         item.category.contains("Fish", ignoreCase = true) ||
                         item.category.contains("Seafood", ignoreCase = true) ||
@@ -278,6 +286,7 @@ fun SearchAndScannerScreen(
         } else {
             val filterParam = when {
                 activeFilter == "Recent" -> "All"
+                activeFilter.startsWith("Brazil") -> "Brazil / Zona Sul"
                 activeFilter.startsWith("Meat") -> "Meat & Fish"
                 activeFilter.startsWith("Raw") -> "Raw & Whole Foods"
                 activeFilter.startsWith("Fast Food") -> "Fast Food"
@@ -288,6 +297,13 @@ fun SearchAndScannerScreen(
             val matchesFilterItem: (FoodItem) -> Boolean = { item ->
                 when {
                     filterParam == "Recipes" -> item.id.startsWith("recipe_") || item.category.equals("Recipes", ignoreCase = true)
+                    filterParam == "Brazil / Zona Sul" -> item.category.contains("Brazil", ignoreCase = true) ||
+                        item.category.contains("Zona Sul", ignoreCase = true) ||
+                        item.brandOrSource.contains("Zona Sul", ignoreCase = true) ||
+                        item.brandOrSource.contains("TACO", ignoreCase = true) ||
+                        item.brandOrSource.contains("TBCA", ignoreCase = true) ||
+                        (item.barcode?.startsWith("789") == true) ||
+                        (item.barcode?.startsWith("790") == true)
                     filterParam == "Meat & Fish" -> item.category.contains("Meat", ignoreCase = true) ||
                         item.category.contains("Fish", ignoreCase = true) ||
                         item.category.contains("Seafood", ignoreCase = true) ||
@@ -312,7 +328,7 @@ fun SearchAndScannerScreen(
                 }
             }
             val recipeFoods = recipes.map { it.toFoodItem() }
-            val recipeMatches = if (filterParam == "Fast Food" || filterParam == "Produce" || filterParam == "Meat & Fish" || filterParam == "Raw & Whole Foods") {
+            val recipeMatches = if (filterParam == "Brazil / Zona Sul" || filterParam == "Fast Food" || filterParam == "Produce" || filterParam == "Meat & Fish" || filterParam == "Raw & Whole Foods") {
                 emptyList()
             } else {
                 (if (q.isEmpty()) recipeFoods else recipeFoods.filter {
@@ -652,28 +668,36 @@ fun SearchAndScannerScreen(
                             val clean = code.trim()
                             customBarcodeInput = clean
                             coroutineScope.launch {
-                                isSearchingRemote = true
-                                val hit = PublicFoodDataSource.lookupByBarcode(clean)
-                                isSearchingRemote = false
-                                if (hit != null) {
-                                    scannedFood = hit
-                                    toastMessage = "Scanned ${hit.name} (${hit.barcode ?: clean})"
+                                val savedHit = (customFoods + favoriteFoods).firstOrNull {
+                                    it.barcode?.trim() == clean
+                                }
+                                if (savedHit != null) {
+                                    scannedFood = savedHit
+                                    toastMessage = "Scanned ${savedHit.name} (${savedHit.barcode ?: clean})"
                                 } else {
-                                    val unrecognizedItem = FoodItem(
-                                        id = "custom_barcode_${clean}_${System.currentTimeMillis()}",
-                                        name = "Product ($clean)",
-                                        calories = 0,
-                                        proteinGrams = 0.0,
-                                        carbsGrams = 0.0,
-                                        fatGrams = 0.0,
-                                        servingDescription = "1 serving",
-                                        category = "Scanned Item",
-                                        barcode = clean,
-                                        brandOrSource = "Scanned Barcode",
-                                        isVerified = false
-                                    )
-                                    scannedFood = unrecognizedItem
-                                    toastMessage = "Barcode $clean detected! Tap Review & Log to set details."
+                                    isSearchingRemote = true
+                                    val hit = PublicFoodDataSource.lookupByBarcode(clean)
+                                    isSearchingRemote = false
+                                    if (hit != null) {
+                                        scannedFood = hit
+                                        toastMessage = "Scanned ${hit.name} (${hit.barcode ?: clean})"
+                                    } else {
+                                        val unrecognizedItem = FoodItem(
+                                            id = "custom_barcode_${clean}_${System.currentTimeMillis()}",
+                                            name = "Product ($clean)",
+                                            calories = 0,
+                                            proteinGrams = 0.0,
+                                            carbsGrams = 0.0,
+                                            fatGrams = 0.0,
+                                            servingDescription = "1 serving",
+                                            category = "Scanned Item",
+                                            barcode = clean,
+                                            brandOrSource = "Scanned Barcode",
+                                            isVerified = false
+                                        )
+                                        scannedFood = unrecognizedItem
+                                        toastMessage = "Barcode $clean not in Open Food Facts — tap Review & Log or Scan Label to save it."
+                                    }
                                 }
                             }
                         },
@@ -696,6 +720,7 @@ fun SearchAndScannerScreen(
             item {
                 val filters = listOf(
                     "All",
+                    "Brazil / Zona Sul 🇧🇷",
                     "Meat & Fish 🥩",
                     "Raw & Whole Foods 🥑",
                     "Produce 🥦",
