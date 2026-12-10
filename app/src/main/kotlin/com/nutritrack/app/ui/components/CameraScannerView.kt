@@ -5,6 +5,7 @@ import android.content.Context
 import android.content.pm.PackageManager
 import android.graphics.Bitmap
 import android.graphics.ImageDecoder
+import android.graphics.Matrix
 import android.net.Uri
 import android.os.Build
 import android.provider.MediaStore
@@ -16,6 +17,8 @@ import androidx.camera.core.Camera
 import androidx.camera.core.CameraSelector
 import androidx.camera.core.ExperimentalGetImage
 import androidx.camera.core.ImageAnalysis
+import androidx.camera.core.ImageCapture
+import androidx.camera.core.ImageCaptureException
 import androidx.camera.core.ImageProxy
 import androidx.camera.core.Preview
 import androidx.camera.lifecycle.ProcessCameraProvider
@@ -89,8 +92,10 @@ import com.nutritrack.app.ui.theme.SecondaryFixedPeach
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.suspendCancellableCoroutine
 import kotlinx.coroutines.withContext
 import java.util.concurrent.Executors
+import kotlin.coroutines.resume
 
 @Composable
 fun CameraScannerView(
@@ -137,6 +142,7 @@ fun CameraScannerView(
     var torchOn by remember { mutableStateOf(false) }
     var useFrontCamera by remember { mutableStateOf(false) }
     var activeCamera by remember { mutableStateOf<Camera?>(null) }
+    var activeImageCapture by remember { mutableStateOf<ImageCapture?>(null) }
     var isProcessing by remember { mutableStateOf(false) }
     var lastScannedCode by remember { mutableStateOf<String?>(null) }
     var lastScannedTimestamp by remember { mutableStateOf(0L) }
@@ -184,13 +190,19 @@ fun CameraScannerView(
             it.setSurfaceProvider(previewView.surfaceProvider)
         }
 
+        val imageCapture = ImageCapture.Builder()
+            .setCaptureMode(ImageCapture.CAPTURE_MODE_MINIMIZE_LATENCY)
+            .build()
+
         val imageAnalysis = ImageAnalysis.Builder()
             .setBackpressureStrategy(ImageAnalysis.STRATEGY_KEEP_ONLY_LATEST)
             .build()
 
         imageAnalysis.setAnalyzer(cameraExecutor) { imageProxy ->
             val activeMode = currentMode
-            if (isProcessing) {
+            // Only continuously scan frames in BARCODE mode.
+            // Nutrition Label mode uses the manual shutter button for sharp still captures.
+            if (isProcessing || activeMode != SearchTabMode.BARCODE) {
                 imageProxy.close()
                 return@setAnalyzer
             }
@@ -213,18 +225,7 @@ fun CameraScannerView(
                         }
                     }
                 },
-                onNutritionFactsFound = { food ->
-                    val now = System.currentTimeMillis()
-                    if (now - lastScannedTimestamp > 2500) {
-                        lastScannedTimestamp = now
-                        coroutineScope.launch(Dispatchers.Main) {
-                            ocrScanFeedback = "Detected: ${food.calories} kcal • P:${food.proteinGrams.toInt()}g C:${food.carbsGrams.toInt()}g F:${food.fatGrams.toInt()}g"
-                            currentOnNutritionLabelScanned(food)
-                            delay(3000)
-                            ocrScanFeedback = null
-                        }
-                    }
-                }
+                onNutritionFactsFound = { _ -> }
             )
         }
 
@@ -240,9 +241,11 @@ fun CameraScannerView(
                 lifecycleOwner,
                 cameraSelector,
                 preview,
-                imageAnalysis
+                imageAnalysis,
+                imageCapture
             )
             activeCamera = camera
+            activeImageCapture = imageCapture
             try {
                 camera.cameraControl.enableTorch(torchOn)
             } catch (_: Exception) {}
@@ -267,6 +270,112 @@ fun CameraScannerView(
         }
     }
 
+    // Shared bitmap analyzer used by both the camera shutter button and the gallery picker
+    suspend fun analyzeBitmap(bitmap: Bitmap, sourceLabel: String) {
+        var handledByAi = false
+        if (currentMode != SearchTabMode.BARCODE && com.nutritrack.app.data.GeminiLabelVisionService.isConfigured) {
+            currentOnStatusMessage("Reading label with AI Vision...")
+            val aiParsed = com.nutritrack.app.data.GeminiLabelVisionService.analyzeNutritionLabel(bitmap)
+            if (aiParsed != null) {
+                val food = aiParsed.toFoodItem("AI Vision Label")
+                lastScannedTimestamp = System.currentTimeMillis()
+                ocrScanFeedback = "Detected: ${food.calories} kcal • P:${food.proteinGrams.toInt()}g C:${food.carbsGrams.toInt()}g F:${food.fatGrams.toInt()}g"
+                currentOnStatusMessage("AI Vision parsed ${food.name}!")
+                currentOnNutritionLabelScanned(food)
+                handledByAi = true
+            }
+        }
+        if (!handledByAi) {
+            processBitmapWithMlKit(
+                bitmap = bitmap,
+                mode = currentMode,
+                sourceLabel = sourceLabel,
+                barcodeScanner = barcodeScanner,
+                textRecognizer = textRecognizer,
+                onBarcodeFound = { code ->
+                    lastScannedTimestamp = System.currentTimeMillis()
+                    currentOnStatusMessage("Found barcode: $code")
+                    currentOnBarcodeScanned(code)
+                },
+                onLabelFound = { food ->
+                    lastScannedTimestamp = System.currentTimeMillis()
+                    ocrScanFeedback = "Detected: ${food.calories} kcal • P:${food.proteinGrams.toInt()}g C:${food.carbsGrams.toInt()}g F:${food.fatGrams.toInt()}g"
+                    currentOnStatusMessage("Parsed nutrition facts for ${food.name}!")
+                    currentOnNutritionLabelScanned(food)
+                },
+                onNotFound = { msg ->
+                    ocrScanFeedback = msg
+                    currentOnStatusMessage(msg)
+                }
+            )
+        }
+    }
+
+    // Shutter capture handler for Nutrition Label mode
+    fun captureNutritionLabelPhoto() {
+        if (isProcessing) return
+        val capture = activeImageCapture
+        isProcessing = true
+        ocrScanFeedback = null
+        currentOnStatusMessage("Capturing nutrition label...")
+
+        if (capture == null) {
+            val fallbackBitmap = previewView.bitmap
+            coroutineScope.launch {
+                if (fallbackBitmap != null) {
+                    analyzeBitmap(fallbackBitmap, "Camera Photo Label")
+                } else {
+                    currentOnStatusMessage("Camera not ready yet. Please try again.")
+                }
+                isProcessing = false
+            }
+            return
+        }
+
+        capture.takePicture(
+            cameraExecutor,
+            object : ImageCapture.OnImageCapturedCallback() {
+                override fun onCaptureSuccess(imageProxy: ImageProxy) {
+                    val bitmap = try {
+                        val raw = imageProxy.toBitmap()
+                        val rotation = imageProxy.imageInfo.rotationDegrees
+                        if (rotation != 0) {
+                            val matrix = Matrix().apply { postRotate(rotation.toFloat()) }
+                            Bitmap.createBitmap(raw, 0, 0, raw.width, raw.height, matrix, true)
+                        } else {
+                            raw
+                        }
+                    } catch (_: Exception) {
+                        null
+                    } finally {
+                        imageProxy.close()
+                    }
+
+                    coroutineScope.launch(Dispatchers.Main) {
+                        if (bitmap != null) {
+                            analyzeBitmap(bitmap, "Camera Photo Label")
+                        } else {
+                            currentOnStatusMessage("Could not decode captured photo. Please try again.")
+                        }
+                        isProcessing = false
+                    }
+                }
+
+                override fun onError(exception: ImageCaptureException) {
+                    coroutineScope.launch(Dispatchers.Main) {
+                        val fallbackBitmap = previewView.bitmap
+                        if (fallbackBitmap != null) {
+                            analyzeBitmap(fallbackBitmap, "Camera Photo Label")
+                        } else {
+                            currentOnStatusMessage("Capture failed: ${exception.localizedMessage ?: "try again"}")
+                        }
+                        isProcessing = false
+                    }
+                }
+            }
+        )
+    }
+
     // Gallery Photo Picker Launcher
     val galleryLauncher = rememberLauncherForActivityResult(
         contract = ActivityResultContracts.GetContent()
@@ -274,37 +383,11 @@ fun CameraScannerView(
         if (uri != null) {
             coroutineScope.launch {
                 isProcessing = true
+                ocrScanFeedback = null
                 currentOnStatusMessage("Analyzing photo...")
                 val bitmap = loadBitmapFromUri(context, uri)
                 if (bitmap != null) {
-                    var handledByAi = false
-                    if (currentMode != SearchTabMode.BARCODE && com.nutritrack.app.data.GeminiLabelVisionService.isConfigured) {
-                        currentOnStatusMessage("Reading label with AI Vision...")
-                        val aiParsed = com.nutritrack.app.data.GeminiLabelVisionService.analyzeNutritionLabel(bitmap)
-                        if (aiParsed != null) {
-                            val food = aiParsed.toFoodItem("AI Vision Label")
-                            currentOnStatusMessage("AI Vision parsed ${food.name}!")
-                            currentOnNutritionLabelScanned(food)
-                            handledByAi = true
-                        }
-                    }
-                    if (!handledByAi) {
-                        processBitmapWithMlKit(
-                            bitmap = bitmap,
-                            mode = currentMode,
-                            barcodeScanner = barcodeScanner,
-                            textRecognizer = textRecognizer,
-                            onBarcodeFound = { code ->
-                                currentOnStatusMessage("Found barcode: $code")
-                                currentOnBarcodeScanned(code)
-                            },
-                            onLabelFound = { food ->
-                                currentOnStatusMessage("Parsed nutrition facts for ${food.name}!")
-                                currentOnNutritionLabelScanned(food)
-                            },
-                            onNotFound = { msg -> currentOnStatusMessage(msg) }
-                        )
-                    }
+                    analyzeBitmap(bitmap, "Gallery Photo Label")
                 } else {
                     currentOnStatusMessage("Could not load selected photo.")
                 }
@@ -316,7 +399,7 @@ fun CameraScannerView(
     Box(
         modifier = modifier
             .fillMaxWidth()
-            .height(230.dp)
+            .height(if (mode == SearchTabMode.BARCODE) 230.dp else 280.dp)
             .clip(RoundedCornerShape(16.dp))
             .background(Color(0xFF10141D))
     ) {
@@ -455,17 +538,19 @@ fun CameraScannerView(
                         )
                     }
 
-                    // Sweeping glowing laser scanline
-                    val ly = h * laserYFraction
-                    drawLine(
-                        brush = androidx.compose.ui.graphics.Brush.horizontalGradient(
-                            colors = listOf(Color.Transparent, reticleColor.copy(alpha = 0.95f), Color.Transparent)
-                        ),
-                        start = androidx.compose.ui.geometry.Offset(12.dp.toPx(), ly),
-                        end = androidx.compose.ui.geometry.Offset(w - 12.dp.toPx(), ly),
-                        strokeWidth = 2.5.dp.toPx(),
-                        cap = androidx.compose.ui.graphics.StrokeCap.Round
-                    )
+                    // Sweeping glowing laser scanline only in live BARCODE mode
+                    if (mode == SearchTabMode.BARCODE) {
+                        val ly = h * laserYFraction
+                        drawLine(
+                            brush = androidx.compose.ui.graphics.Brush.horizontalGradient(
+                                colors = listOf(Color.Transparent, reticleColor.copy(alpha = 0.95f), Color.Transparent)
+                            ),
+                            start = androidx.compose.ui.geometry.Offset(12.dp.toPx(), ly),
+                            end = androidx.compose.ui.geometry.Offset(w - 12.dp.toPx(), ly),
+                            strokeWidth = 2.5.dp.toPx(),
+                            cap = androidx.compose.ui.graphics.StrokeCap.Round
+                        )
+                    }
 
                     if (justLocked) {
                         drawRoundRect(
@@ -500,7 +585,7 @@ fun CameraScannerView(
                                 .background(if (mode == SearchTabMode.BARCODE) PrimaryFixedMint else SecondaryFixedPeach)
                         )
                         Text(
-                            text = if (mode == SearchTabMode.BARCODE) "Camera Barcode Scanner" else "Camera Nutrition Label OCR",
+                            text = if (mode == SearchTabMode.BARCODE) "Camera Barcode Scanner" else "Nutrition Label Camera",
                             fontSize = 11.sp,
                             fontWeight = FontWeight.Bold,
                             color = Color.White
@@ -568,23 +653,77 @@ fun CameraScannerView(
                 }
             }
 
-            // Bottom Real-time Feedback Banner
-            ocrScanFeedback?.let { feedback ->
-                Surface(
+            // Bottom Shutter Button for Nutrition Label mode (tap-to-capture instead of continuous scanning)
+            if (mode != SearchTabMode.BARCODE) {
+                Column(
                     modifier = Modifier
                         .align(Alignment.BottomCenter)
-                        .padding(bottom = 10.dp, start = 14.dp, end = 14.dp),
-                    shape = RoundedCornerShape(10.dp),
-                    color = Color.Black.copy(alpha = 0.85f)
+                        .padding(bottom = 12.dp),
+                    horizontalAlignment = Alignment.CenterHorizontally,
+                    verticalArrangement = Arrangement.spacedBy(4.dp)
                 ) {
-                    Text(
-                        text = feedback,
-                        color = PrimaryFixedMint,
-                        fontSize = 11.sp,
-                        fontWeight = FontWeight.SemiBold,
-                        modifier = Modifier.padding(horizontal = 10.dp, vertical = 6.dp),
-                        textAlign = TextAlign.Center
-                    )
+                    ocrScanFeedback?.let { feedback ->
+                        Surface(
+                            shape = RoundedCornerShape(10.dp),
+                            color = Color.Black.copy(alpha = 0.85f)
+                        ) {
+                            Text(
+                                text = feedback,
+                                color = PrimaryFixedMint,
+                                fontSize = 11.sp,
+                                fontWeight = FontWeight.SemiBold,
+                                modifier = Modifier.padding(horizontal = 10.dp, vertical = 5.dp),
+                                textAlign = TextAlign.Center
+                            )
+                        }
+                    }
+                    Box(
+                        modifier = Modifier
+                            .size(62.dp)
+                            .clip(CircleShape)
+                            .background(Color.Black.copy(alpha = 0.35f))
+                            .border(3.dp, Color.White, CircleShape)
+                            .clickable(enabled = !isProcessing) {
+                                haptic.performHapticFeedback(androidx.compose.ui.hapticfeedback.HapticFeedbackType.LongPress)
+                                captureNutritionLabelPhoto()
+                            },
+                        contentAlignment = Alignment.Center
+                    ) {
+                        Box(
+                            modifier = Modifier
+                                .size(48.dp)
+                                .clip(CircleShape)
+                                .background(if (isProcessing) Color.White.copy(alpha = 0.5f) else Color.White),
+                            contentAlignment = Alignment.Center
+                        ) {
+                            Icon(
+                                imageVector = Icons.Default.CameraAlt,
+                                contentDescription = "Capture Nutrition Label",
+                                tint = Color(0xFF10141D),
+                                modifier = Modifier.size(24.dp)
+                            )
+                        }
+                    }
+                }
+            } else {
+                // Bottom Real-time Feedback Banner in Barcode mode
+                ocrScanFeedback?.let { feedback ->
+                    Surface(
+                        modifier = Modifier
+                            .align(Alignment.BottomCenter)
+                            .padding(bottom = 10.dp, start = 14.dp, end = 14.dp),
+                        shape = RoundedCornerShape(10.dp),
+                        color = Color.Black.copy(alpha = 0.85f)
+                    ) {
+                        Text(
+                            text = feedback,
+                            color = PrimaryFixedMint,
+                            fontSize = 11.sp,
+                            fontWeight = FontWeight.SemiBold,
+                            modifier = Modifier.padding(horizontal = 10.dp, vertical = 6.dp),
+                            textAlign = TextAlign.Center
+                        )
+                    }
                 }
             }
 
@@ -665,6 +804,7 @@ private fun processLiveFrame(
 private suspend fun processBitmapWithMlKit(
     bitmap: Bitmap,
     mode: SearchTabMode,
+    sourceLabel: String = "Gallery Photo Label",
     barcodeScanner: com.google.mlkit.vision.barcode.BarcodeScanner,
     textRecognizer: com.google.mlkit.vision.text.TextRecognizer,
     onBarcodeFound: (String) -> Unit,
@@ -672,37 +812,45 @@ private suspend fun processBitmapWithMlKit(
     onNotFound: (String) -> Unit
 ) = withContext(Dispatchers.Default) {
     val inputImage = InputImage.fromBitmap(bitmap, 0)
-    if (mode == SearchTabMode.BARCODE) {
-        barcodeScanner.process(inputImage)
-            .addOnSuccessListener { barcodes ->
-                val found = barcodes.firstOrNull { !it.rawValue.isNullOrBlank() }
-                if (found != null) {
-                    onBarcodeFound(found.rawValue!!)
-                } else {
-                    onNotFound("No barcode detected in selected image.")
-                }
-            }
-            .addOnFailureListener {
-                onNotFound("Could not scan barcode from image.")
-            }
-    } else {
-        textRecognizer.process(inputImage)
-            .addOnSuccessListener { visionText ->
-                val text = visionText.text
-                if (text.isNotBlank()) {
-                    val parsed = NutritionLabelOcrParser.parseVisionText(visionText)
-                    if (parsed.calories > 0 || parsed.proteinGrams > 0.0 || parsed.carbsGrams > 0.0 || parsed.fatGrams > 0.0) {
-                        onLabelFound(parsed.toFoodItem("Gallery Photo Label"))
+    suspendCancellableCoroutine<Unit> { cont ->
+        if (mode == SearchTabMode.BARCODE) {
+            barcodeScanner.process(inputImage)
+                .addOnSuccessListener { barcodes ->
+                    val found = barcodes.firstOrNull { !it.rawValue.isNullOrBlank() }
+                    if (found != null) {
+                        onBarcodeFound(found.rawValue!!)
                     } else {
-                        onNotFound("Could not extract nutrition facts numbers from image.")
+                        onNotFound("No barcode detected in selected image.")
                     }
-                } else {
-                    onNotFound("No legible text recognized in photo.")
                 }
-            }
-            .addOnFailureListener {
-                onNotFound("Text recognition failed on image.")
-            }
+                .addOnFailureListener {
+                    onNotFound("Could not scan barcode from image.")
+                }
+                .addOnCompleteListener {
+                    if (cont.isActive) cont.resume(Unit)
+                }
+        } else {
+            textRecognizer.process(inputImage)
+                .addOnSuccessListener { visionText ->
+                    val text = visionText.text
+                    if (text.isNotBlank()) {
+                        val parsed = NutritionLabelOcrParser.parseVisionText(visionText)
+                        if (parsed.calories > 0 || parsed.proteinGrams > 0.0 || parsed.carbsGrams > 0.0 || parsed.fatGrams > 0.0) {
+                            onLabelFound(parsed.toFoodItem(sourceLabel))
+                        } else {
+                            onNotFound("Could not extract nutrition facts numbers from image.")
+                        }
+                    } else {
+                        onNotFound("No legible text recognized in photo.")
+                    }
+                }
+                .addOnFailureListener {
+                    onNotFound("Text recognition failed on image.")
+                }
+                .addOnCompleteListener {
+                    if (cont.isActive) cont.resume(Unit)
+                }
+        }
     }
 }
 
