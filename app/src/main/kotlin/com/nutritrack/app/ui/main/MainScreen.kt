@@ -23,6 +23,8 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.pager.HorizontalPager
+import androidx.compose.foundation.pager.rememberPagerState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
@@ -59,8 +61,10 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
+import kotlinx.coroutines.launch
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -534,22 +538,46 @@ fun MainScreen(
                             ) { tab ->
                                 when (tab) {
                                     NutriTrackTab.DIARY -> {
+                                        val diaryPagerState = rememberPagerState(
+                                            initialPage = diarySubView.coerceIn(0, 1),
+                                            pageCount = { 2 }
+                                        )
+                                        val pagerScope = rememberCoroutineScope()
+
+                                        // Sync swipe gestures -> diarySubView state
+                                        LaunchedEffect(diaryPagerState.currentPage) {
+                                            if (diarySubView != diaryPagerState.currentPage) {
+                                                haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                                                diarySubView = diaryPagerState.currentPage
+                                            }
+                                        }
+                                        // Sync programmatic diarySubView updates -> pager scroll
+                                        LaunchedEffect(diarySubView) {
+                                            val target = diarySubView.coerceIn(0, 1)
+                                            if (diaryPagerState.currentPage != target && !diaryPagerState.isScrollInProgress) {
+                                                diaryPagerState.animateScrollToPage(target)
+                                            }
+                                        }
+
                                         Column(modifier = Modifier.fillMaxSize()) {
                                             SegmentedSubTabSwitcher(
                                                 options = listOf("Overview", "Meals Timeline"),
-                                                selectedIndex = diarySubView,
-                                                onSelect = {
+                                                selectedIndex = diaryPagerState.currentPage,
+                                                onSelect = { target ->
                                                     haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
-                                                    diarySubView = it
+                                                    diarySubView = target
+                                                    pagerScope.launch {
+                                                        diaryPagerState.animateScrollToPage(target)
+                                                    }
                                                 }
                                             )
-                                            Crossfade(
-                                                targetState = diarySubView,
-                                                animationSpec = tween(180),
-                                                label = "diary_subview",
-                                                modifier = Modifier.weight(1f)
-                                            ) { sub ->
-                                                if (sub == 0) {
+                                            HorizontalPager(
+                                                state = diaryPagerState,
+                                                modifier = Modifier
+                                                    .weight(1f)
+                                                    .fillMaxWidth()
+                                            ) { page ->
+                                                if (page == 0) {
                                                     DiaryScreen(
                                                         dateLabel = currentDateLabel,
                                                         selectedDate = selectedDate,
@@ -590,7 +618,10 @@ fun MainScreen(
                                                             searchSubView = 0
                                                             currentTab = NutriTrackTab.SEARCH
                                                         },
-                                                        onNavigateToTimeline = { diarySubView = 1 },
+                                                        onNavigateToTimeline = {
+                                                            diarySubView = 1
+                                                            pagerScope.launch { diaryPagerState.animateScrollToPage(1) }
+                                                        },
                                                         onUpdateFoodPhoto = { foodId, newUrl ->
                                                             repo.updateFoodImage(foodId, newUrl)
                                                         },
