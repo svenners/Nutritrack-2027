@@ -31,6 +31,11 @@
 # Health Connect, ML Kit, CameraX, Coil 3, WorkManager & Glance Widgets
 -keep class androidx.health.connect.** { *; }
 -keep class com.google.mlkit.** { *; }
+-keep class com.google.firebase.components.ComponentRegistrar { *; }
+-keep class * implements com.google.firebase.components.ComponentRegistrar {
+    <init>();
+}
+-keep class com.google.android.gms.internal.mlkit_code_scanner.** { *; }
 -keep class com.nutritrack.app.reminders.** { *; }
 -keep class com.nutritrack.app.widget.** { *; }
 -keep class androidx.work.** { *; }

@@ -732,7 +732,7 @@ object PublicFoodDataSource {
                     if (root.optInt("status", 0) == 1) {
                         val product = root.optJSONObject("product")
                         if (product != null) {
-                            parseOpenFoodFactsProduct(product, cleanCode)?.let { return@withContext it }
+                            parseOpenFoodFactsProduct(product, cleanCode, isBrazil = host.startsWith("br."))?.let { return@withContext it }
                         }
                     }
                 }
@@ -763,22 +763,28 @@ object PublicFoodDataSource {
         val body = conn.inputStream.bufferedReader().use { it.readText() }
         val root = JSONObject(body)
         val products = root.optJSONArray("products") ?: return emptyList()
+        val isBrazil = host.startsWith("br.")
         val list = mutableListOf<FoodItem>()
         for (i in 0 until products.length()) {
             val prod = products.optJSONObject(i) ?: continue
             val code = prod.optString("code", "off_$i")
-            parseOpenFoodFactsProduct(prod, code)?.let { list.add(it) }
+            parseOpenFoodFactsProduct(prod, code, isBrazil = isBrazil)?.let { list.add(it) }
         }
         return list
     }
 
-    private fun parseOpenFoodFactsProduct(prod: JSONObject, fallbackCode: String): FoodItem? {
+    private fun parseOpenFoodFactsProduct(
+        prod: JSONObject,
+        fallbackCode: String,
+        isBrazil: Boolean = false
+    ): FoodItem? {
         val name = prod.optString("product_name").takeIf { it.isNotBlank() }
             ?: prod.optString("product_name_pt").takeIf { it.isNotBlank() }
             ?: prod.optString("generic_name_pt").takeIf { it.isNotBlank() }
             ?: prod.optString("generic_name").takeIf { it.isNotBlank() }
             ?: return null
-        val brand = prod.optString("brands").takeIf { it.isNotBlank() } ?: "Open Food Facts"
+        val sourcePrefix = if (isBrazil) "Open Food Facts BR" else "Open Food Facts"
+        val brand = prod.optString("brands").takeIf { it.isNotBlank() } ?: sourcePrefix
         val nutriments = prod.optJSONObject("nutriments") ?: JSONObject()
 
         val rawKcal = nutriments.optDouble("energy-kcal_100g", 0.0)
@@ -827,7 +833,7 @@ object PublicFoodDataSource {
         return FoodItem(
             id = "off_$fallbackCode",
             name = name,
-            brandOrSource = "Open Food Facts • $brand",
+            brandOrSource = "$sourcePrefix • $brand",
             barcode = fallbackCode,
             servingDescription = servingSize,
             servingWeightGrams = portionGrams,
@@ -846,7 +852,7 @@ object PublicFoodDataSource {
             ),
             nutriScore = grade,
             isVerified = true,
-            category = "Open Food Facts",
+            category = if (isBrazil) "Brazil / Zona Sul" else "Open Food Facts",
             imageUrl = imgUrl
         )
     }

@@ -1589,7 +1589,7 @@ private fun DatabaseAndSourcesSection(
                             color = MaterialTheme.colorScheme.onSurface
                         )
                         Text(
-                            text = "Open Food Facts & USDA FoodData Central",
+                            text = "Open Food Facts (Global + Brazil) & USDA FoodData Central",
                             fontSize = 12.sp,
                             color = MaterialTheme.colorScheme.onSurfaceVariant
                         )
@@ -4259,7 +4259,7 @@ private fun UsdaApiAndDataSourceCard(
                 ) {
                     Icon(imageVector = Icons.Default.CheckCircle, contentDescription = null, tint = PrimaryFixedMint, modifier = Modifier.size(14.dp))
                     Text(
-                        text = "Open Food Facts: 3.2M+ global barcodes & packaged products (ODbL / CC-BY-SA)",
+                        text = "Open Food Facts (Global + br.openfoodfacts.org): 3.2M+ global & Brazilian barcodes (ODbL / CC-BY-SA)",
                         fontSize = 11.sp,
                         color = MaterialTheme.colorScheme.onSurfaceVariant
                     )

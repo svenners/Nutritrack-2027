@@ -81,6 +81,8 @@ import androidx.lifecycle.compose.LocalLifecycleOwner
 import com.google.mlkit.vision.barcode.BarcodeScannerOptions
 import com.google.mlkit.vision.barcode.BarcodeScanning
 import com.google.mlkit.vision.barcode.common.Barcode
+import com.google.mlkit.vision.codescanner.GmsBarcodeScannerOptions
+import com.google.mlkit.vision.codescanner.GmsBarcodeScanning
 import com.google.mlkit.vision.common.InputImage
 import com.google.mlkit.vision.text.TextRecognition
 import com.google.mlkit.vision.text.latin.TextRecognizerOptions
@@ -109,7 +111,7 @@ fun CameraScannerView(
     val lifecycleOwner = LocalLifecycleOwner.current
     val coroutineScope = rememberCoroutineScope()
 
-    // Keep updated state references so CameraX frame analyzer always sees current values
+    // Keep updated state references so CameraX / callbacks always see current values
     val currentMode by rememberUpdatedState(mode)
     val currentOnBarcodeScanned by rememberUpdatedState(onBarcodeScanned)
     val currentOnNutritionLabelScanned by rememberUpdatedState(onNutritionLabelScanned)
@@ -132,23 +134,67 @@ fun CameraScannerView(
         }
     }
 
-    // Auto-request camera permission if not yet granted
-    LaunchedEffect(Unit) {
-        if (!hasCameraPermission) {
-            permissionLauncher.launch(Manifest.permission.CAMERA)
-        }
-    }
-
     var torchOn by remember { mutableStateOf(false) }
     var useFrontCamera by remember { mutableStateOf(false) }
     var activeCamera by remember { mutableStateOf<Camera?>(null) }
     var activeImageCapture by remember { mutableStateOf<ImageCapture?>(null) }
     var isProcessing by remember { mutableStateOf(false) }
+    var isNativeScannerOpen by remember { mutableStateOf(false) }
     var lastScannedCode by remember { mutableStateOf<String?>(null) }
     var lastScannedTimestamp by remember { mutableStateOf(0L) }
     var ocrScanFeedback by remember { mutableStateOf<String?>(null) }
 
-    // ML Kit Clients with comprehensive retail barcode support (EAN-13, EAN-8, UPC-A, UPC-E, QR, Code-128, etc.)
+    // Default Android Barcode Scanner via Google Play Services (no camera permission needed)
+    fun launchNativeAndroidBarcodeScanner() {
+        if (isNativeScannerOpen) return
+        isNativeScannerOpen = true
+        try {
+            val options = GmsBarcodeScannerOptions.Builder()
+                .setBarcodeFormats(Barcode.FORMAT_ALL_FORMATS)
+                .enableAutoZoom()
+                .build()
+            val scanner = GmsBarcodeScanning.getClient(context, options)
+            scanner.startScan()
+                .addOnSuccessListener { barcode ->
+                    isNativeScannerOpen = false
+                    val raw = barcode.rawValue?.trim()
+                    if (!raw.isNullOrBlank()) {
+                        lastScannedCode = raw
+                        lastScannedTimestamp = System.currentTimeMillis()
+                        currentOnStatusMessage("Scanned barcode: $raw")
+                        currentOnBarcodeScanned(raw)
+                    } else {
+                        currentOnStatusMessage("Barcode detected, but no code value was readable.")
+                    }
+                }
+                .addOnCanceledListener {
+                    isNativeScannerOpen = false
+                    currentOnStatusMessage("Barcode scan canceled.")
+                }
+                .addOnFailureListener { exc ->
+                    isNativeScannerOpen = false
+                    currentOnStatusMessage(
+                        "Android scanner unavailable (${exc.localizedMessage ?: "error"}). Try Pick Photo or enter barcode manually."
+                    )
+                }
+        } catch (exc: Exception) {
+            isNativeScannerOpen = false
+            currentOnStatusMessage(
+                "Could not launch Android scanner (${exc.localizedMessage ?: "error"}). Try Pick Photo or manual entry."
+            )
+        }
+    }
+
+    // Auto-launch native Android barcode scanner in BARCODE mode, or request camera permission in OCR_LABEL mode
+    LaunchedEffect(mode) {
+        if (mode == SearchTabMode.BARCODE) {
+            launchNativeAndroidBarcodeScanner()
+        } else if (!hasCameraPermission) {
+            permissionLauncher.launch(Manifest.permission.CAMERA)
+        }
+    }
+
+    // ML Kit Clients for gallery barcode photos and nutrition label OCR
     val barcodeScanner = remember {
         val options = BarcodeScannerOptions.Builder()
             .setBarcodeFormats(Barcode.FORMAT_ALL_FORMATS)
@@ -178,12 +224,19 @@ fun CameraScannerView(
         }
     }
 
-    // Bind and rebind CameraX whenever permission is confirmed or front/back camera is toggled
-    LaunchedEffect(lifecycleOwner, hasCameraPermission, useFrontCamera) {
-        if (!hasCameraPermission) return@LaunchedEffect
-
+    // Bind CameraX ONLY in Nutrition Label mode; unbind in BARCODE mode so Android's native scanner owns the camera
+    LaunchedEffect(lifecycleOwner, hasCameraPermission, useFrontCamera, mode) {
         val cameraProvider = withContext(Dispatchers.IO) {
             ProcessCameraProvider.getInstance(context).get()
+        }
+
+        if (mode == SearchTabMode.BARCODE || !hasCameraPermission) {
+            try {
+                cameraProvider.unbindAll()
+                activeCamera = null
+                activeImageCapture = null
+            } catch (_: Exception) {}
+            return@LaunchedEffect
         }
 
         val preview = Preview.Builder().build().also {
@@ -193,41 +246,6 @@ fun CameraScannerView(
         val imageCapture = ImageCapture.Builder()
             .setCaptureMode(ImageCapture.CAPTURE_MODE_MINIMIZE_LATENCY)
             .build()
-
-        val imageAnalysis = ImageAnalysis.Builder()
-            .setBackpressureStrategy(ImageAnalysis.STRATEGY_KEEP_ONLY_LATEST)
-            .build()
-
-        imageAnalysis.setAnalyzer(cameraExecutor) { imageProxy ->
-            val activeMode = currentMode
-            // Only continuously scan frames in BARCODE mode.
-            // Nutrition Label mode uses the manual shutter button for sharp still captures.
-            if (isProcessing || activeMode != SearchTabMode.BARCODE) {
-                imageProxy.close()
-                return@setAnalyzer
-            }
-
-            processLiveFrame(
-                imageProxy = imageProxy,
-                mode = activeMode,
-                isPaused = isProcessing,
-                lastScannedCode = lastScannedCode,
-                barcodeScanner = barcodeScanner,
-                textRecognizer = textRecognizer,
-                onBarcodeFound = { code ->
-                    val now = System.currentTimeMillis()
-                    if (code != lastScannedCode || (now - lastScannedTimestamp > 2500)) {
-                        lastScannedCode = code
-                        lastScannedTimestamp = now
-                        coroutineScope.launch(Dispatchers.Main) {
-                            currentOnStatusMessage("Scanned barcode: $code")
-                            currentOnBarcodeScanned(code)
-                        }
-                    }
-                },
-                onNutritionFactsFound = { _ -> }
-            )
-        }
 
         val cameraSelector = if (useFrontCamera) {
             CameraSelector.DEFAULT_FRONT_CAMERA
@@ -241,7 +259,6 @@ fun CameraScannerView(
                 lifecycleOwner,
                 cameraSelector,
                 preview,
-                imageAnalysis,
                 imageCapture
             )
             activeCamera = camera
@@ -399,11 +416,83 @@ fun CameraScannerView(
     Box(
         modifier = modifier
             .fillMaxWidth()
-            .height(if (mode == SearchTabMode.BARCODE) 230.dp else 280.dp)
+            .height(if (mode == SearchTabMode.BARCODE) 205.dp else 280.dp)
             .clip(RoundedCornerShape(16.dp))
             .background(Color(0xFF10141D))
     ) {
-        if (!hasCameraPermission) {
+        if (mode == SearchTabMode.BARCODE) {
+            // Native Android Barcode Scanner Card (Google Play Services Code Scanner)
+            Column(
+                modifier = Modifier
+                    .fillMaxSize()
+                    .padding(18.dp),
+                horizontalAlignment = Alignment.CenterHorizontally,
+                verticalArrangement = Arrangement.Center
+            ) {
+                Surface(
+                    modifier = Modifier.size(48.dp),
+                    shape = CircleShape,
+                    color = PrimaryFixedMint.copy(alpha = 0.18f)
+                ) {
+                    Box(contentAlignment = Alignment.Center) {
+                        Icon(
+                            imageVector = Icons.Default.QrCodeScanner,
+                            contentDescription = null,
+                            tint = PrimaryFixedMint,
+                            modifier = Modifier.size(26.dp)
+                        )
+                    }
+                }
+                Spacer(modifier = Modifier.height(8.dp))
+                Text(
+                    text = "Android Barcode Scanner",
+                    fontWeight = FontWeight.Bold,
+                    color = Color.White,
+                    fontSize = 15.sp
+                )
+                Text(
+                    text = "Uses Android's built-in Google scanner with auto-zoom & flash.",
+                    color = Color.LightGray,
+                    fontSize = 11.sp,
+                    textAlign = TextAlign.Center,
+                    modifier = Modifier.padding(vertical = 4.dp)
+                )
+                Row(
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    modifier = Modifier.padding(top = 8.dp)
+                ) {
+                    Button(
+                        onClick = { launchNativeAndroidBarcodeScanner() },
+                        enabled = !isNativeScannerOpen && !isProcessing,
+                        shape = RoundedCornerShape(10.dp)
+                    ) {
+                        Icon(Icons.Default.QrCodeScanner, contentDescription = null, modifier = Modifier.size(16.dp))
+                        Spacer(modifier = Modifier.width(6.dp))
+                        Text("Scan Barcode", fontSize = 12.sp, fontWeight = FontWeight.SemiBold)
+                    }
+                    OutlinedButton(
+                        onClick = { galleryLauncher.launch("image/*") },
+                        enabled = !isProcessing,
+                        shape = RoundedCornerShape(10.dp),
+                        colors = ButtonDefaults.outlinedButtonColors(contentColor = Color.White)
+                    ) {
+                        Icon(Icons.Default.PhotoLibrary, contentDescription = null, modifier = Modifier.size(16.dp))
+                        Spacer(modifier = Modifier.width(4.dp))
+                        Text("Pick Photo", fontSize = 12.sp)
+                    }
+                }
+            }
+            if (isProcessing) {
+                Box(
+                    modifier = Modifier
+                        .fillMaxSize()
+                        .background(Color.Black.copy(alpha = 0.5f)),
+                    contentAlignment = Alignment.Center
+                ) {
+                    CircularProgressIndicator(color = PrimaryFixedMint, modifier = Modifier.size(36.dp))
+                }
+            }
+        } else if (!hasCameraPermission) {
             // Camera Permission Needed State
             Column(
                 modifier = Modifier

@@ -545,7 +545,7 @@ fun SearchAndScannerScreen(
                                     horizontalArrangement = Arrangement.spacedBy(6.dp)
                                 ) {
                                     Text(
-                                        text = "Open Food Facts & USDA",
+                                        text = "Open Food Facts (Global + BR) & USDA",
                                         fontSize = 12.sp,
                                         fontWeight = FontWeight.SemiBold,
                                         color = MaterialTheme.colorScheme.onSurface
