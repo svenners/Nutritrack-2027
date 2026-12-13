@@ -726,9 +726,23 @@ fun MainScreen(
                                                 modifier = Modifier.weight(1f)
                                             ) { sub ->
                                                 if (sub == 0) {
+                                                    val recentFoods = remember(loggedMeals) {
+                                                        loggedMeals
+                                                            .withIndex()
+                                                            .sortedWith(
+                                                                compareByDescending<IndexedValue<com.nutritrack.app.data.LoggedMealItem>> { it.value.dateIso }
+                                                                    .thenByDescending {
+                                                                        it.value.id.removePrefix("log_").substringBefore("_").toLongOrNull() ?: 0L
+                                                                    }
+                                                                    .thenByDescending { it.index }
+                                                            )
+                                                            .map { it.value.foodItem }
+                                                            .distinctBy { it.id }
+                                                    }
                                                     SearchAndScannerScreen(
                                                         initialScannerMode = launchScannerInSearch,
                                                         initialSlot = targetMealSlotInSearch,
+                                                        recentFoods = recentFoods,
                                                         favoriteFoods = favoriteFoods,
                                                         customFoods = customFoods,
                                                         recipes = recipes,

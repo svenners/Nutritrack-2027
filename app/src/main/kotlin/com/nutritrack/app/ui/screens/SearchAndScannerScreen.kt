@@ -142,6 +142,7 @@ enum class SearchTabMode {
 fun SearchAndScannerScreen(
     initialScannerMode: Boolean = false,
     initialSlot: MealSlot? = null,
+    recentFoods: List<FoodItem> = emptyList(),
     favoriteFoods: List<FoodItem> = emptyList(),
     customFoods: List<FoodItem> = emptyList(),
     recipes: List<Recipe> = emptyList(),
@@ -161,7 +162,9 @@ fun SearchAndScannerScreen(
     var activeFilter by remember { mutableStateOf("All") }
     var torchOn by remember { mutableStateOf(false) }
     var isSearchingRemote by remember { mutableStateOf(false) }
-    var searchResults by remember { mutableStateOf(PublicFoodDataSource.verifiedCatalog) }
+    var searchResults by remember {
+        mutableStateOf((recentFoods + customFoods + favoriteFoods + PublicFoodDataSource.verifiedCatalog).distinctBy { it.id })
+    }
     var scannedFood by remember { mutableStateOf<FoodItem?>(null) }
     var customBarcodeInput by remember { mutableStateOf("") }
     var selectedFoodForModal by remember { mutableStateOf<FoodItem?>(null) }
@@ -229,6 +232,13 @@ fun SearchAndScannerScreen(
                 }
             }
             val localMatches = PublicFoodDataSource.searchLocalCatalog(q, filterParam)
+            val recentMatches = recentFoods.filter {
+                (q.isEmpty() ||
+                    it.name.contains(q, ignoreCase = true) ||
+                    it.brandOrSource.contains(q, ignoreCase = true) ||
+                    (it.barcode?.contains(q, ignoreCase = true) == true)) &&
+                    matchesFilterItem(it)
+            }
             val favMatches = favoriteFoods.filter {
                 (q.isEmpty() ||
                     it.name.contains(q, ignoreCase = true) ||
@@ -245,21 +255,23 @@ fun SearchAndScannerScreen(
             }
             if (activeFilter == "Custom") {
                 searchResults = customMatches
+            } else if (activeFilter == "Recent") {
+                searchResults = recentMatches
             } else if (q.isNotEmpty()) {
-                val initialList = (customMatches + favMatches + localMatches).distinctBy { it.id }
+                val initialList = (recentMatches + customMatches + favMatches + localMatches).distinctBy { it.id }
                 searchResults = PublicFoodDataSource.rankFoods(initialList, q)
                 isSearchingRemote = true
                 val combined = PublicFoodDataSource.searchPublicDatabases(q, filterParam)
-                val fullList = (customMatches + favMatches + combined).distinctBy { it.id }
+                val fullList = (recentMatches + customMatches + favMatches + combined).distinctBy { it.id }
                 searchResults = PublicFoodDataSource.rankFoods(fullList, q)
                 isSearchingRemote = false
             } else {
-                searchResults = (customMatches + favMatches + localMatches).distinctBy { it.id }
+                searchResults = (recentMatches + customMatches + favMatches + localMatches).distinctBy { it.id }
             }
         }
     }
 
-    LaunchedEffect(searchQuery, activeFilter, favoriteFoods, customFoods) {
+    LaunchedEffect(searchQuery, activeFilter, recentFoods, favoriteFoods, customFoods) {
         val q = searchQuery.trim()
         if (activeFilter == "Favourites") {
             isSearchingRemote = false
@@ -283,9 +295,19 @@ fun SearchAndScannerScreen(
                         (it.barcode?.contains(q, ignoreCase = true) == true)
                 }
             }
+        } else if (activeFilter == "Recent") {
+            isSearchingRemote = false
+            searchResults = if (q.isEmpty()) {
+                recentFoods
+            } else {
+                recentFoods.filter {
+                    it.name.contains(q, ignoreCase = true) ||
+                        it.brandOrSource.contains(q, ignoreCase = true) ||
+                        (it.barcode?.contains(q, ignoreCase = true) == true)
+                }
+            }
         } else {
             val filterParam = when {
-                activeFilter == "Recent" -> "All"
                 activeFilter.startsWith("Brazil") -> "Brazil / Zona Sul"
                 activeFilter.startsWith("Meat") -> "Meat & Fish"
                 activeFilter.startsWith("Raw") -> "Raw & Whole Foods"
@@ -341,6 +363,12 @@ fun SearchAndScannerScreen(
                 searchResults = recipeMatches
             } else {
                 val localMatches = PublicFoodDataSource.searchLocalCatalog(q, filterParam)
+                val recentMatches = (if (q.isEmpty()) recentFoods else recentFoods.filter {
+                    it.name.contains(q, ignoreCase = true) ||
+                        it.brandOrSource.contains(q, ignoreCase = true) ||
+                        (it.barcode?.contains(q, ignoreCase = true) == true)
+                }).filter(matchesFilterItem)
+
                 val favMatches = (if (q.isEmpty()) favoriteFoods else favoriteFoods.filter {
                     it.name.contains(q, ignoreCase = true) ||
                         it.brandOrSource.contains(q, ignoreCase = true) ||
@@ -353,13 +381,13 @@ fun SearchAndScannerScreen(
                         (it.barcode?.contains(q, ignoreCase = true) == true)
                 }).filter(matchesFilterItem)
 
-                val initialList = (recipeMatches + customMatches + favMatches + localMatches).distinctBy { it.id }
+                val initialList = (recentMatches + recipeMatches + customMatches + favMatches + localMatches).distinctBy { it.id }
                 searchResults = if (q.isNotEmpty()) PublicFoodDataSource.rankFoods(initialList, q) else initialList
                 if (q.length >= 2) {
                     delay(280)
                     isSearchingRemote = true
                     val combined = PublicFoodDataSource.searchPublicDatabases(q, filterParam)
-                    val fullList = (recipeMatches + customMatches + favMatches + combined).distinctBy { it.id }
+                    val fullList = (recentMatches + recipeMatches + customMatches + favMatches + combined).distinctBy { it.id }
                     searchResults = PublicFoodDataSource.rankFoods(fullList, q)
                     isSearchingRemote = false
                 }
