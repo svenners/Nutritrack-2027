@@ -238,16 +238,34 @@ fun ShoppingScreen(
                         OutlinedTextField(
                             value = newItemName,
                             onValueChange = { newItemName = it },
-                            modifier = Modifier.weight(1f),
-                            placeholder = { Text("Item (e.g. Salmon, Milk)", fontSize = 12.sp) },
+                            modifier = Modifier
+                                .weight(1f)
+                                .height(54.dp),
+                            placeholder = {
+                                Text(
+                                    text = "Item (e.g. Salmon)",
+                                    fontSize = 12.sp,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis
+                                )
+                            },
                             singleLine = true,
                             shape = RoundedCornerShape(12.dp)
                         )
                         OutlinedTextField(
                             value = newItemQty,
                             onValueChange = { newItemQty = it },
-                            modifier = Modifier.width(115.dp),
-                            placeholder = { Text("Qty (optional)", fontSize = 11.sp) },
+                            modifier = Modifier
+                                .width(110.dp)
+                                .height(54.dp),
+                            placeholder = {
+                                Text(
+                                    text = "Qty",
+                                    fontSize = 12.sp,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis
+                                )
+                            },
                             singleLine = true,
                             shape = RoundedCornerShape(12.dp)
                         )
@@ -259,6 +277,7 @@ fun ShoppingScreen(
                                     newItemQty = ""
                                 }
                             },
+                            modifier = Modifier.height(54.dp),
                             shape = RoundedCornerShape(12.dp),
                             colors = ButtonDefaults.buttonColors(containerColor = MaterialTheme.colorScheme.primary)
                         ) {

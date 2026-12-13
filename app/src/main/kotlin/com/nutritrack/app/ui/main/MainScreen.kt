@@ -710,24 +710,48 @@ fun MainScreen(
                                     }
 
                                     NutriTrackTab.SEARCH -> {
+                                        val searchPagerState = rememberPagerState(
+                                            initialPage = searchSubView.coerceIn(0, 1),
+                                            pageCount = { 2 }
+                                        )
+                                        val searchPagerScope = rememberCoroutineScope()
+
+                                        LaunchedEffect(searchPagerState.currentPage) {
+                                            if (searchSubView != searchPagerState.currentPage) {
+                                                haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                                                searchSubView = searchPagerState.currentPage
+                                            }
+                                        }
+                                        LaunchedEffect(searchSubView) {
+                                            val target = searchSubView.coerceIn(0, 1)
+                                            if (searchPagerState.currentPage != target && !searchPagerState.isScrollInProgress) {
+                                                searchPagerState.animateScrollToPage(target)
+                                            }
+                                        }
+
                                         Column(modifier = Modifier.fillMaxSize()) {
                                             SegmentedSubTabSwitcher(
                                                 options = listOf("Search & Scan", "Favourites (${favoriteFoods.size})"),
-                                                selectedIndex = searchSubView,
-                                                onSelect = {
+                                                selectedIndex = searchPagerState.currentPage,
+                                                onSelect = { target ->
                                                     haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
-                                                    searchSubView = it
+                                                    searchSubView = target
+                                                    searchPagerScope.launch {
+                                                        searchPagerState.animateScrollToPage(target)
+                                                    }
                                                 }
                                             )
-                                            Crossfade(
-                                                targetState = searchSubView,
-                                                animationSpec = tween(180),
-                                                label = "search_subview",
-                                                modifier = Modifier.weight(1f)
-                                            ) { sub ->
-                                                if (sub == 0) {
+                                            HorizontalPager(
+                                                state = searchPagerState,
+                                                modifier = Modifier
+                                                    .weight(1f)
+                                                    .fillMaxWidth()
+                                            ) { page ->
+                                                if (page == 0) {
                                                     val recentFoods = remember(loggedMeals) {
+                                                        val twoWeeksAgoIso = java.time.LocalDate.now().minusDays(14).toString()
                                                         loggedMeals
+                                                            .filter { it.dateIso >= twoWeeksAgoIso }
                                                             .withIndex()
                                                             .sortedWith(
                                                                 compareByDescending<IndexedValue<com.nutritrack.app.data.LoggedMealItem>> { it.value.dateIso }
@@ -789,6 +813,9 @@ fun MainScreen(
                                                         onNavigateToSearch = {
                                                             targetMealSlotInSearch = null
                                                             searchSubView = 0
+                                                            searchPagerScope.launch {
+                                                                searchPagerState.animateScrollToPage(0)
+                                                            }
                                                         }
                                                     )
                                                 }

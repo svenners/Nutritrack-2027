@@ -1581,30 +1581,100 @@ private fun DatabaseAndSourcesSection(
                             )
                         }
                     }
+                    val usdaStatus by com.nutritrack.app.data.PublicFoodDataSource.usdaStatus.collectAsState()
                     Column(modifier = Modifier.weight(1f)) {
+                        Row(
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(6.dp)
+                        ) {
+                            Text(
+                                text = "Open Food Facts (Global + BR) & USDA",
+                                fontSize = 13.sp,
+                                fontWeight = FontWeight.SemiBold,
+                                color = MaterialTheme.colorScheme.onSurface
+                            )
+                            Surface(
+                                shape = CircleShape,
+                                color = MaterialTheme.colorScheme.primary.copy(alpha = 0.12f)
+                            ) {
+                                Text(
+                                    text = "Live Sync",
+                                    modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp),
+                                    fontSize = 10.sp,
+                                    fontWeight = FontWeight.SemiBold,
+                                    color = MaterialTheme.colorScheme.primary
+                                )
+                            }
+                        }
                         Text(
-                            text = "Primary Food Sources",
-                            fontSize = 14.sp,
-                            fontWeight = FontWeight.SemiBold,
-                            color = MaterialTheme.colorScheme.onSurface
-                        )
-                        Text(
-                            text = "Open Food Facts (Global + Brazil) & USDA FoodData Central",
-                            fontSize = 12.sp,
+                            text = "Connected to over 3.2M verified public items",
+                            fontSize = 11.sp,
                             color = MaterialTheme.colorScheme.onSurfaceVariant
                         )
-                    }
-                    Surface(
-                        shape = CircleShape,
-                        color = MaterialTheme.colorScheme.surfaceContainer
-                    ) {
-                        Text(
-                            text = "v2.4 Live",
-                            modifier = Modifier.padding(horizontal = 8.dp, vertical = 3.dp),
-                            fontSize = 10.sp,
-                            fontWeight = FontWeight.SemiBold,
-                            color = MaterialTheme.colorScheme.primary
-                        )
+                        Spacer(modifier = Modifier.height(6.dp))
+                        Row(
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(6.dp)
+                        ) {
+                            Surface(
+                                shape = RoundedCornerShape(6.dp),
+                                color = when (usdaStatus.status) {
+                                    com.nutritrack.app.data.UsdaHealthStatus.ONLINE -> PrimaryFixedMint.copy(alpha = 0.15f)
+                                    com.nutritrack.app.data.UsdaHealthStatus.RATE_LIMITED -> SecondaryAmber.copy(alpha = 0.20f)
+                                    com.nutritrack.app.data.UsdaHealthStatus.UNAUTHORIZED, com.nutritrack.app.data.UsdaHealthStatus.ERROR -> MaterialTheme.colorScheme.error.copy(alpha = 0.15f)
+                                    com.nutritrack.app.data.UsdaHealthStatus.IDLE -> MaterialTheme.colorScheme.surfaceContainerHighest
+                                }
+                            ) {
+                                Row(
+                                    modifier = Modifier.padding(horizontal = 7.dp, vertical = 3.dp),
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    horizontalArrangement = Arrangement.spacedBy(4.dp)
+                                ) {
+                                    Box(
+                                        modifier = Modifier
+                                            .size(7.dp)
+                                            .background(
+                                                color = when (usdaStatus.status) {
+                                                    com.nutritrack.app.data.UsdaHealthStatus.ONLINE -> PrimaryFixedMint
+                                                    com.nutritrack.app.data.UsdaHealthStatus.RATE_LIMITED -> SecondaryAmber
+                                                    com.nutritrack.app.data.UsdaHealthStatus.UNAUTHORIZED, com.nutritrack.app.data.UsdaHealthStatus.ERROR -> MaterialTheme.colorScheme.error
+                                                    com.nutritrack.app.data.UsdaHealthStatus.IDLE -> MaterialTheme.colorScheme.outline
+                                                },
+                                                shape = CircleShape
+                                            )
+                                    )
+                                    Text(
+                                        text = when (usdaStatus.status) {
+                                            com.nutritrack.app.data.UsdaHealthStatus.ONLINE -> "USDA: Online (${usdaStatus.lastResultCount} items)"
+                                            com.nutritrack.app.data.UsdaHealthStatus.RATE_LIMITED -> "USDA: 429 Rate Limited"
+                                            com.nutritrack.app.data.UsdaHealthStatus.UNAUTHORIZED -> "USDA: 403 Key Invalid"
+                                            com.nutritrack.app.data.UsdaHealthStatus.ERROR -> "USDA: Offline"
+                                            com.nutritrack.app.data.UsdaHealthStatus.IDLE -> "USDA: Ready"
+                                        },
+                                        fontSize = 10.sp,
+                                        fontWeight = FontWeight.SemiBold,
+                                        color = when (usdaStatus.status) {
+                                            com.nutritrack.app.data.UsdaHealthStatus.ONLINE -> MaterialTheme.colorScheme.primary
+                                            com.nutritrack.app.data.UsdaHealthStatus.RATE_LIMITED -> SecondaryAmber
+                                            com.nutritrack.app.data.UsdaHealthStatus.UNAUTHORIZED, com.nutritrack.app.data.UsdaHealthStatus.ERROR -> MaterialTheme.colorScheme.error
+                                            com.nutritrack.app.data.UsdaHealthStatus.IDLE -> MaterialTheme.colorScheme.onSurfaceVariant
+                                        }
+                                    )
+                                }
+                            }
+                            Surface(
+                                shape = RoundedCornerShape(6.dp),
+                                color = MaterialTheme.colorScheme.surfaceContainerHighest
+                            ) {
+                                Text(
+                                    text = "Offline Catalog: $offlineFoodCount+ items",
+                                    modifier = Modifier.padding(horizontal = 6.dp, vertical = 3.dp),
+                                    fontSize = 10.sp,
+                                    fontWeight = FontWeight.Medium,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                                )
+                            }
+                        }
                     }
                 }
 

@@ -162,9 +162,7 @@ fun SearchAndScannerScreen(
     var activeFilter by remember { mutableStateOf("All") }
     var torchOn by remember { mutableStateOf(false) }
     var isSearchingRemote by remember { mutableStateOf(false) }
-    var searchResults by remember {
-        mutableStateOf((recentFoods + customFoods + favoriteFoods + PublicFoodDataSource.verifiedCatalog).distinctBy { it.id })
-    }
+    var searchResults by remember { mutableStateOf(recentFoods) }
     var scannedFood by remember { mutableStateOf<FoodItem?>(null) }
     var customBarcodeInput by remember { mutableStateOf("") }
     var selectedFoodForModal by remember { mutableStateOf<FoodItem?>(null) }
@@ -192,72 +190,33 @@ fun SearchAndScannerScreen(
         coroutineScope.launch {
             val filterParam = when {
                 activeFilter == "Recent" || activeFilter == "Favourites" || activeFilter == "Custom" -> "All"
-                activeFilter.startsWith("Brazil") -> "Brazil / Zona Sul"
-                activeFilter.startsWith("Meat") -> "Meat & Fish"
-                activeFilter.startsWith("Raw") -> "Raw & Whole Foods"
-                activeFilter.startsWith("Fast Food") -> "Fast Food"
-                activeFilter.startsWith("Produce") -> "Produce"
+                activeFilter.startsWith("Recipes") -> "Recipes"
                 else -> activeFilter
             }
-            val matchesFilterItem: (FoodItem) -> Boolean = { item ->
-                when {
-                    filterParam == "Brazil / Zona Sul" -> item.category.contains("Brazil", ignoreCase = true) ||
-                        item.category.contains("Zona Sul", ignoreCase = true) ||
-                        item.brandOrSource.contains("Zona Sul", ignoreCase = true) ||
-                        item.brandOrSource.contains("TACO", ignoreCase = true) ||
-                        item.brandOrSource.contains("TBCA", ignoreCase = true) ||
-                        (item.barcode?.startsWith("789") == true) ||
-                        (item.barcode?.startsWith("790") == true)
-                    filterParam == "Meat & Fish" -> item.category.contains("Meat", ignoreCase = true) ||
-                        item.category.contains("Fish", ignoreCase = true) ||
-                        item.category.contains("Seafood", ignoreCase = true) ||
-                        item.name.contains("Steak", ignoreCase = true) ||
-                        item.name.contains("Salmon", ignoreCase = true) ||
-                        item.name.contains("Chicken", ignoreCase = true)
-                    filterParam == "Raw & Whole Foods" -> item.name.contains("(Raw", ignoreCase = true) ||
-                        item.category.equals("Produce", ignoreCase = true) ||
-                        item.category.contains("Meat", ignoreCase = true) ||
-                        item.category.contains("Fish", ignoreCase = true) ||
-                        item.brandOrSource.contains("Produce", ignoreCase = true)
-                    filterParam == "Fast Food" -> item.category.contains("Fast Food", ignoreCase = true) ||
-                        item.brandOrSource.contains("McDonald", ignoreCase = true) ||
-                        item.brandOrSource.contains("Burger King", ignoreCase = true) ||
-                        item.brandOrSource.contains("KFC", ignoreCase = true)
-                    filterParam == "Produce" -> item.category.equals("Produce", ignoreCase = true) ||
-                        item.brandOrSource.contains("Produce", ignoreCase = true)
-                    filterParam == "Breakfast" -> item.category.equals("Breakfast", ignoreCase = true)
-                    filterParam.contains(">20g") -> item.proteinGrams >= 20.0
-                    filterParam.contains("USDA") -> item.brandOrSource.contains("USDA", ignoreCase = true)
-                    else -> true
-                }
-            }
-            val localMatches = PublicFoodDataSource.searchLocalCatalog(q, filterParam)
             val recentMatches = recentFoods.filter {
-                (q.isEmpty() ||
+                q.isEmpty() ||
                     it.name.contains(q, ignoreCase = true) ||
                     it.brandOrSource.contains(q, ignoreCase = true) ||
-                    (it.barcode?.contains(q, ignoreCase = true) == true)) &&
-                    matchesFilterItem(it)
+                    (it.barcode?.contains(q, ignoreCase = true) == true)
             }
             val favMatches = favoriteFoods.filter {
-                (q.isEmpty() ||
+                q.isEmpty() ||
                     it.name.contains(q, ignoreCase = true) ||
                     it.brandOrSource.contains(q, ignoreCase = true) ||
-                    (it.barcode?.contains(q, ignoreCase = true) == true)) &&
-                    matchesFilterItem(it)
+                    (it.barcode?.contains(q, ignoreCase = true) == true)
             }
             val customMatches = customFoods.filter {
-                (q.isEmpty() ||
+                q.isEmpty() ||
                     it.name.contains(q, ignoreCase = true) ||
                     it.brandOrSource.contains(q, ignoreCase = true) ||
-                    (it.barcode?.contains(q, ignoreCase = true) == true)) &&
-                    matchesFilterItem(it)
+                    (it.barcode?.contains(q, ignoreCase = true) == true)
             }
             if (activeFilter == "Custom") {
                 searchResults = customMatches
             } else if (activeFilter == "Recent") {
                 searchResults = recentMatches
             } else if (q.isNotEmpty()) {
+                val localMatches = PublicFoodDataSource.searchLocalCatalog(q, filterParam)
                 val initialList = (recentMatches + customMatches + favMatches + localMatches).distinctBy { it.id }
                 searchResults = PublicFoodDataSource.rankFoods(initialList, q)
                 isSearchingRemote = true
@@ -266,7 +225,8 @@ fun SearchAndScannerScreen(
                 searchResults = PublicFoodDataSource.rankFoods(fullList, q)
                 isSearchingRemote = false
             } else {
-                searchResults = (recentMatches + customMatches + favMatches + localMatches).distinctBy { it.id }
+                // Default view with empty query shows only recent foods from the past 2 weeks
+                searchResults = recentMatches
             }
         }
     }
@@ -306,91 +266,53 @@ fun SearchAndScannerScreen(
                         (it.barcode?.contains(q, ignoreCase = true) == true)
                 }
             }
-        } else {
-            val filterParam = when {
-                activeFilter.startsWith("Brazil") -> "Brazil / Zona Sul"
-                activeFilter.startsWith("Meat") -> "Meat & Fish"
-                activeFilter.startsWith("Raw") -> "Raw & Whole Foods"
-                activeFilter.startsWith("Fast Food") -> "Fast Food"
-                activeFilter.startsWith("Produce") -> "Produce"
-                activeFilter.startsWith("Recipes") -> "Recipes"
-                else -> activeFilter
-            }
-            val matchesFilterItem: (FoodItem) -> Boolean = { item ->
-                when {
-                    filterParam == "Recipes" -> item.id.startsWith("recipe_") || item.category.equals("Recipes", ignoreCase = true)
-                    filterParam == "Brazil / Zona Sul" -> item.category.contains("Brazil", ignoreCase = true) ||
-                        item.category.contains("Zona Sul", ignoreCase = true) ||
-                        item.brandOrSource.contains("Zona Sul", ignoreCase = true) ||
-                        item.brandOrSource.contains("TACO", ignoreCase = true) ||
-                        item.brandOrSource.contains("TBCA", ignoreCase = true) ||
-                        (item.barcode?.startsWith("789") == true) ||
-                        (item.barcode?.startsWith("790") == true)
-                    filterParam == "Meat & Fish" -> item.category.contains("Meat", ignoreCase = true) ||
-                        item.category.contains("Fish", ignoreCase = true) ||
-                        item.category.contains("Seafood", ignoreCase = true) ||
-                        item.name.contains("Steak", ignoreCase = true) ||
-                        item.name.contains("Salmon", ignoreCase = true) ||
-                        item.name.contains("Chicken", ignoreCase = true)
-                    filterParam == "Raw & Whole Foods" -> item.name.contains("(Raw", ignoreCase = true) ||
-                        item.category.equals("Produce", ignoreCase = true) ||
-                        item.category.contains("Meat", ignoreCase = true) ||
-                        item.category.contains("Fish", ignoreCase = true) ||
-                        item.brandOrSource.contains("Produce", ignoreCase = true)
-                    filterParam == "Fast Food" -> item.category.contains("Fast Food", ignoreCase = true) ||
-                        item.brandOrSource.contains("McDonald", ignoreCase = true) ||
-                        item.brandOrSource.contains("Burger King", ignoreCase = true) ||
-                        item.brandOrSource.contains("KFC", ignoreCase = true)
-                    filterParam == "Produce" -> item.category.equals("Produce", ignoreCase = true) ||
-                        item.brandOrSource.contains("Produce", ignoreCase = true)
-                    filterParam == "Breakfast" -> item.category.equals("Breakfast", ignoreCase = true)
-                    filterParam.contains(">20g") -> item.proteinGrams >= 20.0
-                    filterParam.contains("USDA") -> item.brandOrSource.contains("USDA", ignoreCase = true)
-                    else -> true
-                }
-            }
+        } else if (activeFilter.startsWith("Recipes")) {
+            isSearchingRemote = false
             val recipeFoods = recipes.map { it.toFoodItem() }
-            val recipeMatches = if (filterParam == "Brazil / Zona Sul" || filterParam == "Fast Food" || filterParam == "Produce" || filterParam == "Meat & Fish" || filterParam == "Raw & Whole Foods") {
-                emptyList()
+            searchResults = if (q.isEmpty()) {
+                recipeFoods
             } else {
-                (if (q.isEmpty()) recipeFoods else recipeFoods.filter {
+                recipeFoods.filter {
                     it.name.contains(q, ignoreCase = true) ||
                         it.brandOrSource.contains(q, ignoreCase = true)
-                }).filter(matchesFilterItem)
+                }
+            }
+        } else if (q.isEmpty()) {
+            // Default ("All") with no search query shows ONLY recent foods from the past 2 weeks
+            isSearchingRemote = false
+            searchResults = recentFoods
+        } else {
+            val recipeFoods = recipes.map { it.toFoodItem() }
+            val recipeMatches = recipeFoods.filter {
+                it.name.contains(q, ignoreCase = true) ||
+                    it.brandOrSource.contains(q, ignoreCase = true)
+            }
+            val localMatches = PublicFoodDataSource.searchLocalCatalog(q, "All")
+            val recentMatches = recentFoods.filter {
+                it.name.contains(q, ignoreCase = true) ||
+                    it.brandOrSource.contains(q, ignoreCase = true) ||
+                    (it.barcode?.contains(q, ignoreCase = true) == true)
+            }
+            val favMatches = favoriteFoods.filter {
+                it.name.contains(q, ignoreCase = true) ||
+                    it.brandOrSource.contains(q, ignoreCase = true) ||
+                    (it.barcode?.contains(q, ignoreCase = true) == true)
+            }
+            val customMatches = customFoods.filter {
+                it.name.contains(q, ignoreCase = true) ||
+                    it.brandOrSource.contains(q, ignoreCase = true) ||
+                    (it.barcode?.contains(q, ignoreCase = true) == true)
             }
 
-            if (filterParam == "Recipes") {
-                searchResults = recipeMatches
-            } else {
-                val localMatches = PublicFoodDataSource.searchLocalCatalog(q, filterParam)
-                val recentMatches = (if (q.isEmpty()) recentFoods else recentFoods.filter {
-                    it.name.contains(q, ignoreCase = true) ||
-                        it.brandOrSource.contains(q, ignoreCase = true) ||
-                        (it.barcode?.contains(q, ignoreCase = true) == true)
-                }).filter(matchesFilterItem)
-
-                val favMatches = (if (q.isEmpty()) favoriteFoods else favoriteFoods.filter {
-                    it.name.contains(q, ignoreCase = true) ||
-                        it.brandOrSource.contains(q, ignoreCase = true) ||
-                        (it.barcode?.contains(q, ignoreCase = true) == true)
-                }).filter(matchesFilterItem)
-
-                val customMatches = (if (q.isEmpty()) customFoods else customFoods.filter {
-                    it.name.contains(q, ignoreCase = true) ||
-                        it.brandOrSource.contains(q, ignoreCase = true) ||
-                        (it.barcode?.contains(q, ignoreCase = true) == true)
-                }).filter(matchesFilterItem)
-
-                val initialList = (recentMatches + recipeMatches + customMatches + favMatches + localMatches).distinctBy { it.id }
-                searchResults = if (q.isNotEmpty()) PublicFoodDataSource.rankFoods(initialList, q) else initialList
-                if (q.length >= 2) {
-                    delay(280)
-                    isSearchingRemote = true
-                    val combined = PublicFoodDataSource.searchPublicDatabases(q, filterParam)
-                    val fullList = (recentMatches + recipeMatches + customMatches + favMatches + combined).distinctBy { it.id }
-                    searchResults = PublicFoodDataSource.rankFoods(fullList, q)
-                    isSearchingRemote = false
-                }
+            val initialList = (recentMatches + recipeMatches + customMatches + favMatches + localMatches).distinctBy { it.id }
+            searchResults = PublicFoodDataSource.rankFoods(initialList, q)
+            if (q.length >= 2) {
+                delay(280)
+                isSearchingRemote = true
+                val combined = PublicFoodDataSource.searchPublicDatabases(q, "All")
+                val fullList = (recentMatches + recipeMatches + customMatches + favMatches + combined).distinctBy { it.id }
+                searchResults = PublicFoodDataSource.rankFoods(fullList, q)
+                isSearchingRemote = false
             }
         }
     }
@@ -542,147 +464,7 @@ fun SearchAndScannerScreen(
                 }
             }
 
-            // 3. Active Open Database Banner
-            item {
-                Surface(
-                    shape = RoundedCornerShape(14.dp),
-                    color = MaterialTheme.colorScheme.surfaceContainerLow,
-                    modifier = Modifier.fillMaxWidth()
-                ) {
-                    Row(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .padding(horizontal = 14.dp, vertical = 10.dp),
-                        horizontalArrangement = Arrangement.SpaceBetween,
-                        verticalAlignment = Alignment.CenterVertically
-                    ) {
-                        Row(
-                            verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.spacedBy(10.dp),
-                            modifier = Modifier.weight(1f)
-                        ) {
-                            Icon(
-                                imageVector = Icons.Default.Verified,
-                                contentDescription = null,
-                                tint = MaterialTheme.colorScheme.primary,
-                                modifier = Modifier.size(20.dp)
-                            )
-                            Column {
-                                Row(
-                                    verticalAlignment = Alignment.CenterVertically,
-                                    horizontalArrangement = Arrangement.spacedBy(6.dp)
-                                ) {
-                                    Text(
-                                        text = "Open Food Facts (Global + BR) & USDA",
-                                        fontSize = 12.sp,
-                                        fontWeight = FontWeight.SemiBold,
-                                        color = MaterialTheme.colorScheme.onSurface
-                                    )
-                                    Surface(
-                                        shape = CircleShape,
-                                        color = MaterialTheme.colorScheme.primary.copy(alpha = 0.12f)
-                                    ) {
-                                        Text(
-                                            text = "Live Sync",
-                                            modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp),
-                                            fontSize = 10.sp,
-                                            fontWeight = FontWeight.SemiBold,
-                                            color = MaterialTheme.colorScheme.primary
-                                        )
-                                    }
-                                }
-                                Text(
-                                    text = "Connected to over 3.2M verified public items",
-                                    fontSize = 11.sp,
-                                    color = MaterialTheme.colorScheme.onSurfaceVariant
-                                )
-                                Spacer(modifier = Modifier.height(4.dp))
-                                Row(
-                                    verticalAlignment = Alignment.CenterVertically,
-                                    horizontalArrangement = Arrangement.spacedBy(6.dp)
-                                ) {
-                                    Surface(
-                                        shape = RoundedCornerShape(6.dp),
-                                        color = when (usdaStatus.status) {
-                                            UsdaHealthStatus.ONLINE -> PrimaryFixedMint.copy(alpha = 0.15f)
-                                            UsdaHealthStatus.RATE_LIMITED -> SecondaryAmber.copy(alpha = 0.20f)
-                                            UsdaHealthStatus.UNAUTHORIZED, UsdaHealthStatus.ERROR -> MaterialTheme.colorScheme.error.copy(alpha = 0.15f)
-                                            UsdaHealthStatus.IDLE -> MaterialTheme.colorScheme.surfaceContainerHighest
-                                        },
-                                        modifier = Modifier
-                                            .clip(RoundedCornerShape(6.dp))
-                                            .clickable { showUsdaDialog = true }
-                                    ) {
-                                        Row(
-                                            modifier = Modifier.padding(horizontal = 7.dp, vertical = 3.dp),
-                                            verticalAlignment = Alignment.CenterVertically,
-                                            horizontalArrangement = Arrangement.spacedBy(4.dp)
-                                        ) {
-                                            Box(
-                                                modifier = Modifier
-                                                    .size(7.dp)
-                                                    .background(
-                                                        color = when (usdaStatus.status) {
-                                                            UsdaHealthStatus.ONLINE -> PrimaryFixedMint
-                                                            UsdaHealthStatus.RATE_LIMITED -> SecondaryAmber
-                                                            UsdaHealthStatus.UNAUTHORIZED, UsdaHealthStatus.ERROR -> MaterialTheme.colorScheme.error
-                                                            UsdaHealthStatus.IDLE -> MaterialTheme.colorScheme.outline
-                                                        },
-                                                        shape = CircleShape
-                                                    )
-                                            )
-                                            Text(
-                                                text = when (usdaStatus.status) {
-                                                    UsdaHealthStatus.ONLINE -> "USDA: Online (${usdaStatus.lastResultCount} items)"
-                                                    UsdaHealthStatus.RATE_LIMITED -> "USDA: 429 Rate Limited"
-                                                    UsdaHealthStatus.UNAUTHORIZED -> "USDA: 403 Key Invalid"
-                                                    UsdaHealthStatus.ERROR -> "USDA: Offline"
-                                                    UsdaHealthStatus.IDLE -> "USDA: Ready"
-                                                },
-                                                fontSize = 10.sp,
-                                                fontWeight = FontWeight.SemiBold,
-                                                color = when (usdaStatus.status) {
-                                                    UsdaHealthStatus.ONLINE -> MaterialTheme.colorScheme.primary
-                                                    UsdaHealthStatus.RATE_LIMITED -> SecondaryAmber
-                                                    UsdaHealthStatus.UNAUTHORIZED, UsdaHealthStatus.ERROR -> MaterialTheme.colorScheme.error
-                                                    UsdaHealthStatus.IDLE -> MaterialTheme.colorScheme.onSurfaceVariant
-                                                }
-                                            )
-                                            Icon(
-                                                imageVector = Icons.Default.Tune,
-                                                contentDescription = "Configure USDA Key",
-                                                tint = MaterialTheme.colorScheme.onSurfaceVariant,
-                                                modifier = Modifier.size(11.dp)
-                                            )
-                                        }
-                                    }
-
-                                    Surface(
-                                        shape = RoundedCornerShape(6.dp),
-                                        color = MaterialTheme.colorScheme.surfaceContainerHighest
-                                    ) {
-                                        Text(
-                                            text = "Raw Catalog: 90+ Offline",
-                                            modifier = Modifier.padding(horizontal = 6.dp, vertical = 3.dp),
-                                            fontSize = 10.sp,
-                                            fontWeight = FontWeight.Medium,
-                                            color = MaterialTheme.colorScheme.onSurfaceVariant
-                                        )
-                                    }
-                                }
-                            }
-                        }
-                        Icon(
-                            imageVector = Icons.Default.Dns,
-                            contentDescription = null,
-                            tint = MaterialTheme.colorScheme.outline,
-                            modifier = Modifier.size(18.dp)
-                        )
-                    }
-                }
-            }
-
-            // 4. Collapsible Barcode / Nutrition Label OCR Scanner Viewport
+            // 3. Collapsible Barcode / Nutrition Label OCR Scanner Viewport
             item {
                 AnimatedVisibility(visible = mode != SearchTabMode.TEXT) {
                     ScannerViewportSection(
@@ -744,22 +526,14 @@ fun SearchAndScannerScreen(
                 }
             }
 
-            // 5. Quick Filter Pills
+            // 4. Quick Filter Pills (user collections only — no food type or location filters)
             item {
                 val filters = listOf(
                     "All",
-                    "Brazil / Zona Sul 🇧🇷",
-                    "Meat & Fish 🥩",
-                    "Raw & Whole Foods 🥑",
-                    "Produce 🥦",
-                    "Fast Food 🍔",
-                    "Recipes 🍲",
+                    "Recent",
                     "Favourites",
                     "Custom",
-                    "Recent",
-                    "Breakfast",
-                    "High Protein (>20g)",
-                    "USDA Certified"
+                    "Recipes 🍲"
                 )
                 Row(
                     modifier = Modifier
@@ -882,6 +656,7 @@ fun SearchAndScannerScreen(
                             activeFilter == "Favourites" -> "Stored Favourite Items"
                             activeFilter == "Custom" -> "Custom Created Foods"
                             activeFilter.startsWith("Recipes") -> "Custom Recipes & Meal Preps"
+                            searchQuery.isBlank() -> "Recent Foods (Past 2 Weeks)"
                             else -> "Food Results"
                         },
                         style = MaterialTheme.typography.titleMedium,

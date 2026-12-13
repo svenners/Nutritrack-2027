@@ -30,6 +30,8 @@ import androidx.compose.material.icons.filled.Clear
 import androidx.compose.material.icons.filled.ContentCopy
 import androidx.compose.material.icons.filled.DeleteOutline
 import androidx.compose.material.icons.filled.Edit
+import androidx.compose.material.icons.filled.ExpandLess
+import androidx.compose.material.icons.filled.ExpandMore
 import androidx.compose.material.icons.filled.PieChart
 import androidx.compose.material.icons.filled.Remove
 import androidx.compose.material.icons.filled.Replay
@@ -157,12 +159,6 @@ fun RecipesScreen(
                                     color = MaterialTheme.colorScheme.onSurface
                                 )
                             }
-                            Spacer(modifier = Modifier.height(4.dp))
-                            Text(
-                                text = "Build multi-ingredient meals, portion out fractional or multiple servings, repeat favorite meals at will, or send ingredients to your shopping list.",
-                                fontSize = 12.sp,
-                                color = MaterialTheme.colorScheme.onSurfaceVariant
-                            )
                         }
                         Spacer(modifier = Modifier.width(12.dp))
                         Button(
@@ -361,6 +357,7 @@ private fun RecipeBatchCard(
     onDelete: () -> Unit
 ) {
     val micros = recipe.microsPerServing
+    var expanded by remember(recipe.id) { mutableStateOf(false) }
 
     Card(
         shape = RoundedCornerShape(16.dp),
@@ -370,270 +367,287 @@ private fun RecipeBatchCard(
         Column(
             modifier = Modifier
                 .fillMaxWidth()
-                .padding(16.dp),
-            verticalArrangement = Arrangement.spacedBy(10.dp)
+                .clickable { expanded = !expanded }
+                .padding(14.dp),
+            verticalArrangement = Arrangement.spacedBy(8.dp)
         ) {
-            // Header Row: Recipe Title & Quick Action Icons
+            // Compact Always-Visible Header Row: Title, Calories/Portion, Expand Chevron
             Row(
                 modifier = Modifier.fillMaxWidth(),
                 horizontalArrangement = Arrangement.SpaceBetween,
                 verticalAlignment = Alignment.CenterVertically
             ) {
-                Text(
-                    text = recipe.name,
-                    style = MaterialTheme.typography.titleMedium,
-                    fontWeight = FontWeight.Bold,
-                    color = MaterialTheme.colorScheme.onSurface,
-                    modifier = Modifier
-                        .weight(1f)
-                        .padding(end = 8.dp)
-                )
-
-                Row(
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(2.dp)
-                ) {
-                    IconButton(
-                        onClick = onFork,
-                        modifier = Modifier.size(30.dp)
-                    ) {
-                        Icon(
-                            imageVector = Icons.Default.ContentCopy,
-                            contentDescription = "Duplicate & Fork recipe",
-                            modifier = Modifier.size(15.dp),
-                            tint = MaterialTheme.colorScheme.primary
-                        )
-                    }
-                    IconButton(
-                        onClick = onEdit,
-                        modifier = Modifier.size(30.dp)
-                    ) {
-                        Icon(
-                            imageVector = Icons.Default.Edit,
-                            contentDescription = "Edit recipe",
-                            modifier = Modifier.size(16.dp),
-                            tint = MaterialTheme.colorScheme.primary
-                        )
-                    }
-                    IconButton(
-                        onClick = onDelete,
-                        modifier = Modifier.size(30.dp)
-                    ) {
-                        Icon(
-                            imageVector = Icons.Default.DeleteOutline,
-                            contentDescription = "Delete recipe",
-                            modifier = Modifier.size(16.dp),
-                            tint = MaterialTheme.colorScheme.outline
-                        )
-                    }
-                }
-            }
-
-            if (recipe.description.isNotBlank()) {
-                Text(
-                    text = recipe.description,
-                    fontSize = 12.sp,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant
-                )
-            }
-
-            // Sub-header Row: Badges & Calorie Display
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.SpaceBetween,
-                verticalAlignment = Alignment.CenterVertically
-            ) {
-                Row(
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(6.dp),
-                    modifier = Modifier
-                        .weight(1f, fill = false)
-                        .horizontalScroll(rememberScrollState())
-                ) {
-                    Surface(
-                        shape = RoundedCornerShape(6.dp),
-                        color = SecondaryFixedPeach.copy(alpha = 0.7f)
-                    ) {
-                        Text(
-                            text = "${recipe.totalServings} Portion${if (recipe.totalServings > 1) "s" else ""}",
-                            modifier = Modifier.padding(horizontal = 7.dp, vertical = 3.dp),
-                            fontSize = 11.sp,
-                            fontWeight = FontWeight.SemiBold,
-                            color = SecondaryAmber,
-                            maxLines = 1,
-                            softWrap = false
-                        )
-                    }
-                    if (recipe.prepTimeMinutes > 0) {
-                        Surface(
-                            shape = RoundedCornerShape(6.dp),
-                            color = PrimaryFixedMint.copy(alpha = 0.6f)
-                        ) {
-                            Row(
-                                modifier = Modifier.padding(horizontal = 6.dp, vertical = 3.dp),
-                                verticalAlignment = Alignment.CenterVertically,
-                                horizontalArrangement = Arrangement.spacedBy(3.dp)
-                            ) {
-                                Icon(
-                                    imageVector = Icons.Default.Schedule,
-                                    contentDescription = null,
-                                    modifier = Modifier.size(11.dp),
-                                    tint = OnPrimaryFixedDark
-                                )
-                                Text(
-                                    text = "${recipe.prepTimeMinutes}m",
-                                    fontSize = 11.sp,
-                                    fontWeight = FontWeight.Medium,
-                                    color = OnPrimaryFixedDark,
-                                    maxLines = 1,
-                                    softWrap = false
-                                )
-                            }
-                        }
-                    }
-                    if (recipe.timesLogged > 0) {
-                        Surface(
-                            shape = RoundedCornerShape(6.dp),
-                            color = MaterialTheme.colorScheme.surfaceContainerHigh
-                        ) {
-                            Text(
-                                text = "Logged ${recipe.timesLogged}x",
-                                modifier = Modifier.padding(horizontal = 6.dp, vertical = 3.dp),
-                                fontSize = 10.5.sp,
-                                fontWeight = FontWeight.Medium,
-                                color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                maxLines = 1,
-                                softWrap = false
-                            )
-                        }
-                    }
-                }
-
-                Spacer(modifier = Modifier.width(6.dp))
-
-                Row(
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(3.dp)
-                ) {
+                Column(modifier = Modifier.weight(1f).padding(end = 8.dp)) {
                     Text(
-                        text = "${recipe.caloriesPerServing}",
-                        fontSize = 17.sp,
+                        text = recipe.name,
+                        style = MaterialTheme.typography.titleMedium,
                         fontWeight = FontWeight.Bold,
-                        color = MaterialTheme.colorScheme.primary,
+                        color = MaterialTheme.colorScheme.onSurface,
                         maxLines = 1,
-                        softWrap = false
+                        overflow = TextOverflow.Ellipsis
                     )
                     Text(
-                        text = "kcal/portion",
-                        fontSize = 11.sp,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                        maxLines = 1,
-                        softWrap = false
-                    )
-                }
-            }
-
-            // Per-portion Macros & Key Micros
-            Row(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .horizontalScroll(rememberScrollState()),
-                horizontalArrangement = Arrangement.spacedBy(6.dp)
-            ) {
-                MacroColoredPill("${recipe.proteinPerServing.roundToInt()}g Protein", ProteinPillBg, ProteinPillText)
-                MacroColoredPill("${recipe.carbsPerServing.roundToInt()}g Carbs", CarbsPillBg, CarbsPillText)
-                MacroColoredPill("${recipe.fatPerServing.roundToInt()}g Fat", FatPillBg, FatPillText)
-                Surface(
-                    shape = CircleShape,
-                    color = MaterialTheme.colorScheme.surfaceContainerLow
-                ) {
-                    Text(
-                        text = "Fiber ${micros.fiberGrams.roundToInt()}g • K ${micros.potassiumMg.roundToInt()}mg • Fe ${(micros.ironMg * 10).roundToInt() / 10.0}mg",
-                        modifier = Modifier.padding(horizontal = 8.dp, vertical = 3.dp),
+                        text = "${recipe.totalServings} portion${if (recipe.totalServings > 1) "s" else ""} • ${recipe.ingredients.size} ingredients",
                         fontSize = 11.sp,
                         color = MaterialTheme.colorScheme.onSurfaceVariant
                     )
                 }
-            }
 
-            // Ingredients Summary Box with Cooked Weight Scaler display
-            Surface(
-                shape = RoundedCornerShape(10.dp),
-                color = MaterialTheme.colorScheme.surfaceContainerLow.copy(alpha = 0.65f),
-                modifier = Modifier.fillMaxWidth()
-            ) {
-                Column(
-                    modifier = Modifier.padding(10.dp),
-                    verticalArrangement = Arrangement.spacedBy(3.dp)
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(4.dp)
                 ) {
-                    val weightSummary = if (recipe.cookedWeightGrams != null) {
-                        "Raw: ${recipe.rawWeightGrams.roundToInt()}g • Cooked Yield: ${recipe.cookedWeightGrams.roundToInt()}g (${recipe.yieldPercentage}% yield • ${recipe.caloriesPer100gCooked} kcal / 100g)"
-                    } else {
-                        "Batch Ingredients (${recipe.batchWeightGrams.roundToInt()}g raw total • ${recipe.caloriesPerServing} kcal/portion):"
-                    }
-                    Text(
-                        text = weightSummary,
-                        fontSize = 11.sp,
-                        fontWeight = FontWeight.SemiBold,
-                        color = MaterialTheme.colorScheme.onSurface
-                    )
-                    recipe.ingredients.forEach { ing ->
+                    Column(horizontalAlignment = Alignment.End) {
                         Text(
-                            text = "• ${ing.foodItem.name}: ${ing.amountGrams.roundToInt()}g (${ing.calories} kcal)",
-                            fontSize = 11.sp,
+                            text = "${recipe.caloriesPerServing} kcal",
+                            fontSize = 14.sp,
+                            fontWeight = FontWeight.Bold,
+                            color = MaterialTheme.colorScheme.primary,
+                            maxLines = 1,
+                            softWrap = false
+                        )
+                        Text(
+                            text = "P:${recipe.proteinPerServing.roundToInt()}g C:${recipe.carbsPerServing.roundToInt()}g F:${recipe.fatPerServing.roundToInt()}g",
+                            fontSize = 10.sp,
                             color = MaterialTheme.colorScheme.onSurfaceVariant,
                             maxLines = 1,
-                            overflow = TextOverflow.Ellipsis
+                            softWrap = false
                         )
                     }
+                    Icon(
+                        imageVector = if (expanded) Icons.Default.ExpandLess else Icons.Default.ExpandMore,
+                        contentDescription = if (expanded) "Collapse recipe" else "Expand recipe",
+                        tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                        modifier = Modifier.size(22.dp)
+                    )
                 }
             }
 
-            // Action Buttons: Portion Out | Repeat Now | + Shopping List
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.spacedBy(8.dp)
-            ) {
-                Button(
-                    onClick = onPortionClick,
-                    modifier = Modifier.weight(1f),
-                    shape = RoundedCornerShape(10.dp),
-                    contentPadding = PaddingValues(horizontal = 10.dp, vertical = 8.dp),
-                    colors = ButtonDefaults.buttonColors(containerColor = MaterialTheme.colorScheme.primary)
-                ) {
-                    Icon(
-                        imageVector = Icons.Default.PieChart,
-                        contentDescription = null,
-                        modifier = Modifier.size(15.dp)
-                    )
-                    Spacer(modifier = Modifier.width(4.dp))
-                    Text("Portion Out", fontSize = 12.sp)
-                }
+            // Expanded Details: Description, Badges, Macros/Micros, Ingredients, and Actions
+            androidx.compose.animation.AnimatedVisibility(visible = expanded) {
+                Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Row(
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(6.dp),
+                            modifier = Modifier
+                                .weight(1f, fill = false)
+                                .horizontalScroll(rememberScrollState())
+                        ) {
+                            Surface(
+                                shape = RoundedCornerShape(6.dp),
+                                color = SecondaryFixedPeach.copy(alpha = 0.7f)
+                            ) {
+                                Text(
+                                    text = "${recipe.totalServings} Portion${if (recipe.totalServings > 1) "s" else ""}",
+                                    modifier = Modifier.padding(horizontal = 7.dp, vertical = 3.dp),
+                                    fontSize = 11.sp,
+                                    fontWeight = FontWeight.SemiBold,
+                                    color = SecondaryAmber,
+                                    maxLines = 1,
+                                    softWrap = false
+                                )
+                            }
+                            if (recipe.prepTimeMinutes > 0) {
+                                Surface(
+                                    shape = RoundedCornerShape(6.dp),
+                                    color = PrimaryFixedMint.copy(alpha = 0.6f)
+                                ) {
+                                    Row(
+                                        modifier = Modifier.padding(horizontal = 6.dp, vertical = 3.dp),
+                                        verticalAlignment = Alignment.CenterVertically,
+                                        horizontalArrangement = Arrangement.spacedBy(3.dp)
+                                    ) {
+                                        Icon(
+                                            imageVector = Icons.Default.Schedule,
+                                            contentDescription = null,
+                                            modifier = Modifier.size(11.dp),
+                                            tint = OnPrimaryFixedDark
+                                        )
+                                        Text(
+                                            text = "${recipe.prepTimeMinutes}m",
+                                            fontSize = 11.sp,
+                                            fontWeight = FontWeight.Medium,
+                                            color = OnPrimaryFixedDark,
+                                            maxLines = 1,
+                                            softWrap = false
+                                        )
+                                    }
+                                }
+                            }
+                            if (recipe.timesLogged > 0) {
+                                Surface(
+                                    shape = RoundedCornerShape(6.dp),
+                                    color = MaterialTheme.colorScheme.surfaceContainerHigh
+                                ) {
+                                    Text(
+                                        text = "Logged ${recipe.timesLogged}x",
+                                        modifier = Modifier.padding(horizontal = 6.dp, vertical = 3.dp),
+                                        fontSize = 10.5.sp,
+                                        fontWeight = FontWeight.Medium,
+                                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                        maxLines = 1,
+                                        softWrap = false
+                                    )
+                                }
+                            }
+                        }
 
-                OutlinedButton(
-                    onClick = onRepeatOnePortion,
-                    shape = RoundedCornerShape(10.dp),
-                    contentPadding = PaddingValues(horizontal = 10.dp, vertical = 8.dp)
-                ) {
-                    Icon(
-                        imageVector = Icons.Default.Replay,
-                        contentDescription = null,
-                        modifier = Modifier.size(15.dp)
-                    )
-                    Spacer(modifier = Modifier.width(4.dp))
-                    Text("Repeat 1x", fontSize = 12.sp)
-                }
+                        Row(
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(2.dp)
+                        ) {
+                            IconButton(
+                                onClick = onFork,
+                                modifier = Modifier.size(30.dp)
+                            ) {
+                                Icon(
+                                    imageVector = Icons.Default.ContentCopy,
+                                    contentDescription = "Duplicate & Fork recipe",
+                                    modifier = Modifier.size(15.dp),
+                                    tint = MaterialTheme.colorScheme.primary
+                                )
+                            }
+                            IconButton(
+                                onClick = onEdit,
+                                modifier = Modifier.size(30.dp)
+                            ) {
+                                Icon(
+                                    imageVector = Icons.Default.Edit,
+                                    contentDescription = "Edit recipe",
+                                    modifier = Modifier.size(16.dp),
+                                    tint = MaterialTheme.colorScheme.primary
+                                )
+                            }
+                            IconButton(
+                                onClick = onDelete,
+                                modifier = Modifier.size(30.dp)
+                            ) {
+                                Icon(
+                                    imageVector = Icons.Default.DeleteOutline,
+                                    contentDescription = "Delete recipe",
+                                    modifier = Modifier.size(16.dp),
+                                    tint = MaterialTheme.colorScheme.outline
+                                )
+                            }
+                        }
+                    }
 
-                OutlinedButton(
-                    onClick = onAddIngredientsToShopping,
-                    shape = RoundedCornerShape(10.dp),
-                    contentPadding = PaddingValues(horizontal = 10.dp, vertical = 8.dp)
-                ) {
-                    Icon(
-                        imageVector = Icons.Default.AddShoppingCart,
-                        contentDescription = "Add ingredients to shopping list",
-                        modifier = Modifier.size(15.dp)
-                    )
+                    if (recipe.description.isNotBlank()) {
+                        Text(
+                            text = recipe.description,
+                            fontSize = 12.sp,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                        )
+                    }
+
+                    // Per-portion Macros & Key Micros
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .horizontalScroll(rememberScrollState()),
+                        horizontalArrangement = Arrangement.spacedBy(6.dp)
+                    ) {
+                        MacroColoredPill("${recipe.proteinPerServing.roundToInt()}g Protein", ProteinPillBg, ProteinPillText)
+                        MacroColoredPill("${recipe.carbsPerServing.roundToInt()}g Carbs", CarbsPillBg, CarbsPillText)
+                        MacroColoredPill("${recipe.fatPerServing.roundToInt()}g Fat", FatPillBg, FatPillText)
+                        Surface(
+                            shape = CircleShape,
+                            color = MaterialTheme.colorScheme.surfaceContainerLow
+                        ) {
+                            Text(
+                                text = "Fiber ${micros.fiberGrams.roundToInt()}g • K ${micros.potassiumMg.roundToInt()}mg • Fe ${(micros.ironMg * 10).roundToInt() / 10.0}mg",
+                                modifier = Modifier.padding(horizontal = 8.dp, vertical = 3.dp),
+                                fontSize = 11.sp,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant
+                            )
+                        }
+                    }
+
+                    // Ingredients Summary Box with Cooked Weight Scaler display
+                    Surface(
+                        shape = RoundedCornerShape(10.dp),
+                        color = MaterialTheme.colorScheme.surfaceContainerLow.copy(alpha = 0.65f),
+                        modifier = Modifier.fillMaxWidth()
+                    ) {
+                        Column(
+                            modifier = Modifier.padding(10.dp),
+                            verticalArrangement = Arrangement.spacedBy(3.dp)
+                        ) {
+                            val weightSummary = if (recipe.cookedWeightGrams != null) {
+                                "Raw: ${recipe.rawWeightGrams.roundToInt()}g • Cooked Yield: ${recipe.cookedWeightGrams.roundToInt()}g (${recipe.yieldPercentage}% yield • ${recipe.caloriesPer100gCooked} kcal / 100g)"
+                            } else {
+                                "Batch Ingredients (${recipe.batchWeightGrams.roundToInt()}g raw total • ${recipe.caloriesPerServing} kcal/portion):"
+                            }
+                            Text(
+                                text = weightSummary,
+                                fontSize = 11.sp,
+                                fontWeight = FontWeight.SemiBold,
+                                color = MaterialTheme.colorScheme.onSurface
+                            )
+                            recipe.ingredients.forEach { ing ->
+                                Text(
+                                    text = "• ${ing.foodItem.name}: ${ing.amountGrams.roundToInt()}g (${ing.calories} kcal)",
+                                    fontSize = 11.sp,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis
+                                )
+                            }
+                        }
+                    }
+
+                    // Action Buttons: Portion Out | Repeat Now | + Shopping List
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.spacedBy(8.dp)
+                    ) {
+                        Button(
+                            onClick = onPortionClick,
+                            modifier = Modifier.weight(1f),
+                            shape = RoundedCornerShape(10.dp),
+                            contentPadding = PaddingValues(horizontal = 10.dp, vertical = 8.dp),
+                            colors = ButtonDefaults.buttonColors(containerColor = MaterialTheme.colorScheme.primary)
+                        ) {
+                            Icon(
+                                imageVector = Icons.Default.PieChart,
+                                contentDescription = null,
+                                modifier = Modifier.size(15.dp)
+                            )
+                            Spacer(modifier = Modifier.width(4.dp))
+                            Text("Portion Out", fontSize = 12.sp)
+                        }
+
+                        OutlinedButton(
+                            onClick = onRepeatOnePortion,
+                            shape = RoundedCornerShape(10.dp),
+                            contentPadding = PaddingValues(horizontal = 10.dp, vertical = 8.dp)
+                        ) {
+                            Icon(
+                                imageVector = Icons.Default.Replay,
+                                contentDescription = null,
+                                modifier = Modifier.size(15.dp)
+                            )
+                            Spacer(modifier = Modifier.width(4.dp))
+                            Text("Repeat 1x", fontSize = 12.sp)
+                        }
+
+                        OutlinedButton(
+                            onClick = onAddIngredientsToShopping,
+                            shape = RoundedCornerShape(10.dp),
+                            contentPadding = PaddingValues(horizontal = 10.dp, vertical = 8.dp)
+                        ) {
+                            Icon(
+                                imageVector = Icons.Default.AddShoppingCart,
+                                contentDescription = "Add ingredients to shopping list",
+                                modifier = Modifier.size(15.dp)
+                            )
+                        }
+                    }
                 }
             }
         }
