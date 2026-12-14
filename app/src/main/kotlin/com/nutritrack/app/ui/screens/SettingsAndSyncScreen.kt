@@ -2026,16 +2026,16 @@ private fun AppPreferencesSection(
                     verticalArrangement = Arrangement.spacedBy(8.dp)
                 ) {
                     Text(
-                        text = "AI Label Vision (Gemini API Key)",
+                        text = "AI Label Vision & Barcode Web Search (Gemini API Key)",
                         fontSize = 14.sp,
                         fontWeight = FontWeight.SemiBold,
                         color = MaterialTheme.colorScheme.onSurface
                     )
                     Text(
                         text = if (syncSettings.customGeminiApiKey.isNotBlank()) {
-                            "Active — Gallery label photos use Gemini AI Vision for maximum accuracy."
+                            "Active — Gemini 3.8 Flash reads nutrition labels and searches Google for unknown barcodes."
                         } else {
-                            "Optional free key from aistudio.google.com/apikey to read curved, tilted, or multi-column labels with AI Vision."
+                            "Optional free key from aistudio.google.com/apikey to read labels with AI Vision and search Google when a barcode isn't found."
                         },
                         fontSize = 11.sp,
                         color = MaterialTheme.colorScheme.onSurfaceVariant

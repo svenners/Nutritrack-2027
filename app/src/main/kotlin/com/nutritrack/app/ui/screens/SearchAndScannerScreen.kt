@@ -486,11 +486,21 @@ fun SearchAndScannerScreen(
                                     toastMessage = "Scanned ${savedHit.name} (${savedHit.barcode ?: clean})"
                                 } else {
                                     isSearchingRemote = true
-                                    val hit = PublicFoodDataSource.lookupByBarcode(clean)
+                                    var hit = PublicFoodDataSource.lookupByBarcode(clean)
+                                    var foundViaGemini = false
+                                    if (hit == null && com.nutritrack.app.data.GeminiLabelVisionService.isConfigured) {
+                                        toastMessage = "Not in Open Food Facts — searching Google with Gemini AI..."
+                                        hit = com.nutritrack.app.data.GeminiLabelVisionService.lookupBarcodeWithGoogleSearch(clean)
+                                        foundViaGemini = hit != null
+                                    }
                                     isSearchingRemote = false
                                     if (hit != null) {
                                         scannedFood = hit
-                                        toastMessage = "Scanned ${hit.name} (${hit.barcode ?: clean})"
+                                        toastMessage = if (foundViaGemini) {
+                                            "Gemini found ${hit.name} via Google Search — tap Review & Log!"
+                                        } else {
+                                            "Scanned ${hit.name} (${hit.barcode ?: clean})"
+                                        }
                                     } else {
                                         val unrecognizedItem = FoodItem(
                                             id = "custom_barcode_${clean}_${System.currentTimeMillis()}",
@@ -506,7 +516,11 @@ fun SearchAndScannerScreen(
                                             isVerified = false
                                         )
                                         scannedFood = unrecognizedItem
-                                        toastMessage = "Barcode $clean not in Open Food Facts — tap Review & Log or Scan Label to save it."
+                                        toastMessage = if (com.nutritrack.app.data.GeminiLabelVisionService.isConfigured) {
+                                            "Barcode $clean not found online — tap Review & Log or Scan Label to save it."
+                                        } else {
+                                            "Barcode $clean not in Open Food Facts — add a Gemini API key in Settings for Google Search lookup, or Scan Label."
+                                        }
                                     }
                                 }
                             }

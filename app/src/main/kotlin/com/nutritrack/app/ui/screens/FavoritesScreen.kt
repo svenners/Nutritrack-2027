@@ -745,6 +745,11 @@ private fun CreateFavoriteDialog(
                 isLookingUpBarcode = true
                 try {
                     val hit = PublicFoodDataSource.lookupByBarcode(clean)
+                        ?: if (com.nutritrack.app.data.GeminiLabelVisionService.isConfigured) {
+                            com.nutritrack.app.data.GeminiLabelVisionService.lookupBarcodeWithGoogleSearch(clean)
+                        } else {
+                            null
+                        }
                     if (hit != null) {
                         barcodeScannedFood = hit
                     } else {
