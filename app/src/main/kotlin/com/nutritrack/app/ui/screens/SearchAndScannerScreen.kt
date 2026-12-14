@@ -174,6 +174,8 @@ fun SearchAndScannerScreen(
     var customFoodInitialName by remember { mutableStateOf("") }
     var customFoodInitialBarcode by remember { mutableStateOf<String?>(null) }
     var showUsdaDialog by remember { mutableStateOf(false) }
+    var pendingGeminiBarcode by remember { mutableStateOf<String?>(null) }
+    var pendingGeminiBarcodeDraft by remember { mutableStateOf("") }
 
     val usdaStatus by PublicFoodDataSource.usdaStatus.collectAsState()
 
@@ -486,21 +488,11 @@ fun SearchAndScannerScreen(
                                     toastMessage = "Scanned ${savedHit.name} (${savedHit.barcode ?: clean})"
                                 } else {
                                     isSearchingRemote = true
-                                    var hit = PublicFoodDataSource.lookupByBarcode(clean)
-                                    var foundViaGemini = false
-                                    if (hit == null && com.nutritrack.app.data.GeminiLabelVisionService.isConfigured) {
-                                        toastMessage = "Not in Open Food Facts — searching Google with Gemini AI..."
-                                        hit = com.nutritrack.app.data.GeminiLabelVisionService.lookupBarcodeWithGoogleSearch(clean)
-                                        foundViaGemini = hit != null
-                                    }
+                                    val hit = PublicFoodDataSource.lookupByBarcode(clean)
                                     isSearchingRemote = false
                                     if (hit != null) {
                                         scannedFood = hit
-                                        toastMessage = if (foundViaGemini) {
-                                            "Gemini found ${hit.name} via Google Search — tap Review & Log!"
-                                        } else {
-                                            "Scanned ${hit.name} (${hit.barcode ?: clean})"
-                                        }
+                                        toastMessage = "Scanned ${hit.name} (${hit.barcode ?: clean})"
                                     } else {
                                         val unrecognizedItem = FoodItem(
                                             id = "custom_barcode_${clean}_${System.currentTimeMillis()}",
@@ -516,10 +508,11 @@ fun SearchAndScannerScreen(
                                             isVerified = false
                                         )
                                         scannedFood = unrecognizedItem
-                                        toastMessage = if (com.nutritrack.app.data.GeminiLabelVisionService.isConfigured) {
-                                            "Barcode $clean not found online — tap Review & Log or Scan Label to save it."
+                                        if (com.nutritrack.app.data.GeminiLabelVisionService.isConfigured) {
+                                            pendingGeminiBarcode = clean
+                                            pendingGeminiBarcodeDraft = clean
                                         } else {
-                                            "Barcode $clean not in Open Food Facts — add a Gemini API key in Settings for Google Search lookup, or Scan Label."
+                                            toastMessage = "Barcode $clean not in Open Food Facts — add a Gemini API key in Settings for Google Search lookup, or Scan Label."
                                         }
                                     }
                                 }
@@ -995,6 +988,59 @@ fun SearchAndScannerScreen(
                     }
                 }
                 showUsdaDialog = false
+            }
+        )
+    }
+
+    if (pendingGeminiBarcode != null) {
+        AlertDialog(
+            onDismissRequest = { pendingGeminiBarcode = null },
+            title = { Text("Search Google for Barcode?", fontWeight = FontWeight.Bold) },
+            text = {
+                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Text(
+                        text = "This barcode wasn't found in Open Food Facts. Confirm or edit the barcode below to search Google with Gemini AI:",
+                        fontSize = 13.sp,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+                    OutlinedTextField(
+                        value = pendingGeminiBarcodeDraft,
+                        onValueChange = { pendingGeminiBarcodeDraft = it },
+                        label = { Text("Barcode") },
+                        singleLine = true,
+                        modifier = Modifier.fillMaxWidth(),
+                        shape = RoundedCornerShape(10.dp)
+                    )
+                }
+            },
+            confirmButton = {
+                Button(
+                    enabled = pendingGeminiBarcodeDraft.trim().isNotEmpty(),
+                    onClick = {
+                        val confirmed = pendingGeminiBarcodeDraft.trim()
+                        pendingGeminiBarcode = null
+                        customBarcodeInput = confirmed
+                        coroutineScope.launch {
+                            isSearchingRemote = true
+                            toastMessage = "Searching Google for $confirmed with Gemini AI..."
+                            val aiHit = com.nutritrack.app.data.GeminiLabelVisionService.lookupBarcodeWithGoogleSearch(confirmed)
+                            isSearchingRemote = false
+                            if (aiHit != null) {
+                                scannedFood = aiHit
+                                toastMessage = "Gemini found ${aiHit.name} via Google Search — tap Review & Log!"
+                            } else {
+                                toastMessage = "Barcode $confirmed not found on Google — tap Review & Log or Scan Label to save it."
+                            }
+                        }
+                    }
+                ) {
+                    Text("Search Google")
+                }
+            },
+            dismissButton = {
+                TextButton(onClick = { pendingGeminiBarcode = null }) {
+                    Text("Cancel")
+                }
             }
         )
     }

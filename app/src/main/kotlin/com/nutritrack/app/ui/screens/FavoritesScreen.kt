@@ -735,6 +735,66 @@ private fun CreateFavoriteDialog(
         activeTab = 0
     }
 
+    var pendingGeminiBarcode by remember { mutableStateOf<String?>(null) }
+    var pendingGeminiBarcodeDraft by remember { mutableStateOf("") }
+
+    if (pendingGeminiBarcode != null) {
+        AlertDialog(
+            onDismissRequest = { pendingGeminiBarcode = null },
+            title = { Text("Search Google for Barcode?", fontWeight = FontWeight.Bold) },
+            text = {
+                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Text(
+                        text = "This barcode wasn't found in Open Food Facts. Confirm or edit the barcode below to search Google with Gemini AI:",
+                        fontSize = 13.sp,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+                    OutlinedTextField(
+                        value = pendingGeminiBarcodeDraft,
+                        onValueChange = { pendingGeminiBarcodeDraft = it },
+                        label = { Text("Barcode") },
+                        singleLine = true,
+                        modifier = Modifier.fillMaxWidth(),
+                        shape = RoundedCornerShape(10.dp)
+                    )
+                }
+            },
+            confirmButton = {
+                Button(
+                    enabled = pendingGeminiBarcodeDraft.trim().isNotEmpty(),
+                    onClick = {
+                        val confirmed = pendingGeminiBarcodeDraft.trim()
+                        pendingGeminiBarcode = null
+                        barcodeQuery = confirmed
+                        coroutineScope.launch {
+                            isLookingUpBarcode = true
+                            barcodeError = null
+                            try {
+                                val aiHit = com.nutritrack.app.data.GeminiLabelVisionService.lookupBarcodeWithGoogleSearch(confirmed)
+                                if (aiHit != null) {
+                                    barcodeScannedFood = aiHit
+                                } else {
+                                    barcodeError = "No product found on Google for barcode $confirmed."
+                                }
+                            } catch (e: Exception) {
+                                barcodeError = "Web lookup failed: ${e.message}"
+                            } finally {
+                                isLookingUpBarcode = false
+                            }
+                        }
+                    }
+                ) {
+                    Text("Search Google")
+                }
+            },
+            dismissButton = {
+                TextButton(onClick = { pendingGeminiBarcode = null }) {
+                    Text("Cancel")
+                }
+            }
+        )
+    }
+
     val handleBarcode: (String) -> Unit = { rawCode ->
         val clean = rawCode.trim()
         if (clean.isNotEmpty()) {
@@ -745,11 +805,6 @@ private fun CreateFavoriteDialog(
                 isLookingUpBarcode = true
                 try {
                     val hit = PublicFoodDataSource.lookupByBarcode(clean)
-                        ?: if (com.nutritrack.app.data.GeminiLabelVisionService.isConfigured) {
-                            com.nutritrack.app.data.GeminiLabelVisionService.lookupBarcodeWithGoogleSearch(clean)
-                        } else {
-                            null
-                        }
                     if (hit != null) {
                         barcodeScannedFood = hit
                     } else {
@@ -768,6 +823,10 @@ private fun CreateFavoriteDialog(
                             isVerified = false
                         )
                         barcodeScannedFood = newItem
+                        if (com.nutritrack.app.data.GeminiLabelVisionService.isConfigured) {
+                            pendingGeminiBarcode = clean
+                            pendingGeminiBarcodeDraft = clean
+                        }
                     }
                 } catch (e: Exception) {
                     barcodeError = "Lookup failed: ${e.message}"
