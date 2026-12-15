@@ -274,6 +274,17 @@ object ReceiptScannerAndSheetsService {
         if (cleanUrl.isBlank()) {
             return@withContext Result.failure(IllegalStateException("Google Sheets Web App URL is not configured."))
         }
+        if (cleanUrl.contains("docs.google.com/spreadsheets", ignoreCase = true)) {
+            return@withContext Result.failure(
+                IllegalArgumentException("That is the Spreadsheet link — please paste your deployed Apps Script Web App URL (https://script.google.com/macros/s/.../exec).")
+            )
+        }
+        if (cleanUrl.endsWith("/dev", ignoreCase = true)) {
+            return@withContext Result.failure(
+                IllegalArgumentException("Test (/dev) URLs require browser sign-in. Please deploy as a Web App and use the /exec URL.")
+            )
+        }
+
         try {
             val receiptRow = JSONArray().apply {
                 put(receipt.dateIso)
@@ -313,24 +324,75 @@ object ReceiptScannerAndSheetsService {
                 put("itemRows", itemRows)
             }
 
-            val conn = (URL(cleanUrl).openConnection() as HttpURLConnection).apply {
+            // Step 1: POST JSON payload to Apps Script with manual redirect handling.
+            // Google Apps Script runs doPost(e) and responds with HTTP 302 -> script.googleusercontent.com (which expects GET).
+            val postConn = (URL(cleanUrl).openConnection() as HttpURLConnection).apply {
                 requestMethod = "POST"
                 doOutput = true
-                instanceFollowRedirects = true
-                connectTimeout = 12_000
-                readTimeout = 20_000
-                setRequestProperty("Content-Type", "application/json; charset=UTF-8")
+                instanceFollowRedirects = false
+                connectTimeout = 15_000
+                readTimeout = 25_000
+                setRequestProperty("Content-Type", "text/plain; charset=UTF-8")
+                setRequestProperty("Accept", "application/json")
             }
 
-            conn.outputStream.use { os ->
+            postConn.outputStream.use { os ->
                 os.write(payload.toString().toByteArray(Charsets.UTF_8))
             }
 
-            val code = conn.responseCode
-            if (code in 200..399) {
-                Result.success("Synced 1 receipt & ${receipt.items.size} items to Grocery Spending Tracker!")
-            } else {
-                Result.failure(RuntimeException("Google Sheets returned HTTP $code"))
+            var code = postConn.responseCode
+            var finalConn: HttpURLConnection = postConn
+            var hops = 0
+
+            while (code in listOf(301, 302, 303, 307, 308) && hops < 5) {
+                val location = finalConn.getHeaderField("Location") ?: break
+                finalConn.disconnect()
+                if (location.contains("accounts.google.com", ignoreCase = true) ||
+                    location.contains("ServiceLogin", ignoreCase = true)
+                ) {
+                    return@withContext Result.failure(
+                        RuntimeException("Access denied (Google Login). In Apps Script -> Deploy -> Manage deployments -> set 'Who has access' to 'Anyone'.")
+                    )
+                }
+                val nextConn = (URL(location).openConnection() as HttpURLConnection).apply {
+                    requestMethod = "GET"
+                    instanceFollowRedirects = false
+                    connectTimeout = 15_000
+                    readTimeout = 25_000
+                    setRequestProperty("Accept", "application/json")
+                }
+                code = nextConn.responseCode
+                finalConn = nextConn
+                hops++
+            }
+
+            val body = try {
+                val stream = if (code in 200..299) finalConn.inputStream else finalConn.errorStream
+                stream?.bufferedReader()?.use { it.readText() }?.trim().orEmpty()
+            } catch (_: Exception) {
+                ""
+            } finally {
+                finalConn.disconnect()
+            }
+
+            when {
+                code in 200..299 -> {
+                    if (body.startsWith("<!DOCTYPE", ignoreCase = true) || body.startsWith("<html", ignoreCase = true)) {
+                        Result.failure(
+                            RuntimeException("Apps Script returned an HTML page instead of JSON. Make sure 'Who has access' is set to 'Anyone' and re-deploy a new version.")
+                        )
+                    } else {
+                        Result.success("Synced 1 receipt & ${receipt.items.size} items to Grocery Spending Tracker!")
+                    }
+                }
+                code == 401 || code == 403 -> {
+                    Result.failure(
+                        RuntimeException("HTTP $code: Access denied. In Apps Script -> Deploy -> Manage deployments -> Edit -> set 'Execute as: Me' and 'Who has access: Anyone'.")
+                    )
+                }
+                else -> {
+                    Result.failure(RuntimeException("Google Sheets returned HTTP $code"))
+                }
             }
         } catch (e: Exception) {
             Result.failure(e)
