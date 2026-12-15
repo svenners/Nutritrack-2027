@@ -925,8 +925,12 @@ private fun SheetSyncSetupDialog(
     onCopyScript: () -> Unit,
     onSave: (String, String) -> Unit
 ) {
+    val scope = rememberCoroutineScope()
     var sheetId by remember { mutableStateOf(initialSpreadsheetId) }
     var webhook by remember { mutableStateOf(initialWebhookUrl) }
+    var isTesting by remember { mutableStateOf(false) }
+    var testResultText by remember { mutableStateOf<String?>(null) }
+    var testResultSuccess by remember { mutableStateOf(false) }
 
     AlertDialog(
         onDismissRequest = onDismiss,
@@ -937,7 +941,7 @@ private fun SheetSyncSetupDialog(
                 verticalArrangement = Arrangement.spacedBy(10.dp)
             ) {
                 Text(
-                    text = "Pre-linked to your Grocery Spending Tracker spreadsheet. To enable 1-tap automatic row appending to 'Receipts Log' and 'Itemized Purchases':\n1. Tap 'Copy Apps Script' below.\n2. Open your Sheet -> Extensions -> Apps Script, paste & Deploy -> Web app (Execute as: Me, Access: Anyone).\n3. Paste the deployed Web App URL below.",
+                    text = "Pre-linked to your Grocery Spending Tracker spreadsheet. To enable 1-tap automatic row appending to 'Receipts Log' and 'Itemized Purchases':\n1. Tap 'Copy Apps Script' below.\n2. Open your Sheet -> Extensions -> Apps Script, paste & Deploy -> New deployment -> Web app (Execute as: Me, Access: Anyone).\n3. Paste the deployed /exec URL below and tap Test Connection.",
                     fontSize = 12.sp,
                     color = MaterialTheme.colorScheme.onSurfaceVariant
                 )
@@ -959,16 +963,59 @@ private fun SheetSyncSetupDialog(
                 )
                 OutlinedTextField(
                     value = webhook,
-                    onValueChange = { webhook = it },
+                    onValueChange = {
+                        webhook = it
+                        testResultText = null
+                    },
                     label = { Text("Apps Script Web App URL") },
                     placeholder = { Text("https://script.google.com/macros/s/.../exec", fontSize = 11.sp) },
                     singleLine = true,
                     modifier = Modifier.fillMaxWidth()
                 )
+                OutlinedButton(
+                    onClick = {
+                        scope.launch {
+                            isTesting = true
+                            testResultText = null
+                            val normalized = ReceiptScannerAndSheetsService.normalizeAppsScriptUrl(webhook)
+                            webhook = normalized
+                            val res = ReceiptScannerAndSheetsService.testAppsScriptConnection(normalized)
+                            testResultSuccess = res.isSuccess
+                            testResultText = res.getOrElse { it.message ?: "Connection failed" }
+                            isTesting = false
+                        }
+                    },
+                    enabled = !isTesting && webhook.isNotBlank(),
+                    modifier = Modifier.fillMaxWidth(),
+                    shape = RoundedCornerShape(10.dp)
+                ) {
+                    if (isTesting) {
+                        CircularProgressIndicator(modifier = Modifier.size(14.dp), strokeWidth = 2.dp)
+                        Spacer(modifier = Modifier.width(6.dp))
+                        Text("Testing...", fontSize = 12.sp)
+                    } else {
+                        Icon(Icons.Default.CheckCircle, contentDescription = null, modifier = Modifier.size(15.dp))
+                        Spacer(modifier = Modifier.width(6.dp))
+                        Text("Test Connection", fontSize = 12.sp)
+                    }
+                }
+                testResultText?.let { msg ->
+                    Text(
+                        text = msg,
+                        fontSize = 11.sp,
+                        fontWeight = FontWeight.Medium,
+                        color = if (testResultSuccess) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.error
+                    )
+                }
             }
         },
         confirmButton = {
-            Button(onClick = { onSave(sheetId, webhook) }) {
+            Button(
+                onClick = {
+                    val normalized = ReceiptScannerAndSheetsService.normalizeAppsScriptUrl(webhook)
+                    onSave(sheetId.trim(), normalized)
+                }
+            ) {
                 Text("Save")
             }
         },

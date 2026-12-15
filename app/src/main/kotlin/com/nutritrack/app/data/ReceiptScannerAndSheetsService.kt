@@ -42,19 +42,32 @@ object ReceiptScannerAndSheetsService {
 
     val APPS_SCRIPT_TEMPLATE = """
         // Paste in Google Sheets -> Extensions -> Apps Script -> Deploy -> New deployment -> Web app (Execute as: Me, Access: Anyone)
-        function doPost(e) {
-          var data = JSON.parse(e.postData.contents);
-          var ss = SpreadsheetApp.openById(data.spreadsheetId || "$DEFAULT_SPREADSHEET_ID");
-          var logSheet = ss.getSheetByName("Receipts Log");
-          var itemsSheet = ss.getSheetByName("Itemized Purchases");
-          if (data.receiptRow && logSheet) {
-            logSheet.appendRow(data.receiptRow);
-          }
-          if (data.itemRows && itemsSheet) {
-            data.itemRows.forEach(function(r) { itemsSheet.appendRow(r); });
-          }
-          return ContentService.createTextOutput(JSON.stringify({ status: "ok", rowsAdded: (data.itemRows || []).length }))
+        function doGet(e) {
+          return ContentService.createTextOutput(JSON.stringify({ status: "ok", message: "NutriTrack Apps Script is ready" }))
             .setMimeType(ContentService.MimeType.JSON);
+        }
+        function doPost(e) {
+          try {
+            var raw = (e && e.postData && e.postData.contents) ? e.postData.contents : "{}";
+            var data = JSON.parse(raw);
+            var ss = SpreadsheetApp.getActiveSpreadsheet() || SpreadsheetApp.openById(data.spreadsheetId || "$DEFAULT_SPREADSHEET_ID");
+            var logSheet = ss.getSheetByName("Receipts Log");
+            var itemsSheet = ss.getSheetByName("Itemized Purchases");
+            if (!logSheet || !itemsSheet) {
+              throw new Error("Missing tab 'Receipts Log' or 'Itemized Purchases'");
+            }
+            if (data.receiptRow) {
+              logSheet.appendRow(data.receiptRow);
+            }
+            if (data.itemRows) {
+              data.itemRows.forEach(function(r) { itemsSheet.appendRow(r); });
+            }
+            return ContentService.createTextOutput(JSON.stringify({ status: "ok", rowsAdded: (data.itemRows || []).length }))
+              .setMimeType(ContentService.MimeType.JSON);
+          } catch (err) {
+            return ContentService.createTextOutput(JSON.stringify({ status: "error", message: String(err) }))
+              .setMimeType(ContentService.MimeType.JSON);
+          }
         }
     """.trimIndent()
 
@@ -261,6 +274,99 @@ object ReceiptScannerAndSheetsService {
         }
     }
 
+    fun normalizeAppsScriptUrl(rawUrl: String): String {
+        var cleaned = rawUrl.trim().replace(Regex("\\s+"), "")
+        if (cleaned.startsWith("http://", ignoreCase = true)) {
+            cleaned = "https://" + cleaned.removePrefix("http://").removePrefix("HTTP://")
+        }
+        // Strip multi-account path segment (/u/0/, /u/1/, etc.) that causes redirects/auth prompts
+        cleaned = cleaned.replace(Regex("/macros/u/\\d+/s/"), "/macros/s/")
+        return cleaned
+    }
+
+    /**
+     * Quick connectivity check for the user's Apps Script Web App URL.
+     */
+    suspend fun testAppsScriptConnection(webhookUrl: String): Result<String> = withContext(Dispatchers.IO) {
+        val cleanUrl = normalizeAppsScriptUrl(webhookUrl)
+        if (cleanUrl.isBlank()) {
+            return@withContext Result.failure(IllegalStateException("Paste your Apps Script /exec URL first."))
+        }
+        if (cleanUrl.contains("docs.google.com/spreadsheets", ignoreCase = true)) {
+            return@withContext Result.failure(
+                IllegalArgumentException("That is the Spreadsheet link — paste your Apps Script Web App URL (https://script.google.com/macros/s/.../exec).")
+            )
+        }
+        if (cleanUrl.endsWith("/dev", ignoreCase = true)) {
+            return@withContext Result.failure(
+                IllegalArgumentException("Test (/dev) URLs require browser sign-in. Deploy as a Web App and use the /exec URL.")
+            )
+        }
+
+        try {
+            var currentUrl = cleanUrl
+            var code = 0
+            var body = ""
+            var hops = 0
+            while (hops < 5) {
+                val conn = (URL(currentUrl).openConnection() as HttpURLConnection).apply {
+                    requestMethod = "GET"
+                    instanceFollowRedirects = false
+                    connectTimeout = 15_000
+                    readTimeout = 20_000
+                    setRequestProperty("Accept", "application/json")
+                    setRequestProperty("User-Agent", "NutriTrack/3.0")
+                }
+                code = conn.responseCode
+                if (code in listOf(301, 302, 303, 307, 308)) {
+                    val location = conn.getHeaderField("Location")
+                    conn.disconnect()
+                    if (location.isNullOrBlank()) break
+                    if (location.contains("accounts.google.com", ignoreCase = true) ||
+                        location.contains("ServiceLogin", ignoreCase = true)
+                    ) {
+                        return@withContext Result.failure(
+                            RuntimeException("Access denied (Google Login). Set 'Who has access' to 'Anyone' in Apps Script.")
+                        )
+                    }
+                    currentUrl = location
+                    hops++
+                    continue
+                }
+                body = try {
+                    val stream = if (code in 200..299) conn.inputStream else conn.errorStream
+                    stream?.bufferedReader()?.use { it.readText() }?.trim().orEmpty()
+                } catch (_: Exception) {
+                    ""
+                } finally {
+                    conn.disconnect()
+                }
+                break
+            }
+
+            when {
+                code in 200..299 && body.startsWith("{") -> {
+                    val json = runCatching { JSONObject(body) }.getOrNull()
+                    val msg = json?.optString("message").orEmpty().ifBlank { "Apps Script Web App is reachable!" }
+                    Result.success("Connected: $msg")
+                }
+                code in 200..299 && (body.contains("doGet", ignoreCase = true)) -> {
+                    Result.success("Reachable! Permissions are public (doGet not defined yet, which is OK for syncing).")
+                }
+                code in 200..299 && (body.startsWith("<!DOCTYPE", ignoreCase = true) || body.startsWith("<html", ignoreCase = true)) -> {
+                    val snippet = extractHtmlErrorSummary(body)
+                    Result.failure(RuntimeException("Apps Script returned HTML: $snippet"))
+                }
+                code == 401 || code == 403 -> {
+                    Result.failure(RuntimeException("HTTP $code: Access denied. Set 'Execute as: Me' and 'Who has access: Anyone'."))
+                }
+                else -> Result.failure(RuntimeException("HTTP $code: ${extractHtmlErrorSummary(body).ifBlank { "Unexpected response" }}"))
+            }
+        } catch (e: Exception) {
+            Result.failure(e)
+        }
+    }
+
     /**
      * Appends the receipt summary row to 'Receipts Log' and all line items to 'Itemized Purchases'
      * via the user's Google Apps Script Web App URL.
@@ -270,7 +376,7 @@ object ReceiptScannerAndSheetsService {
         spreadsheetId: String,
         receipt: GroceryReceipt
     ): Result<String> = withContext(Dispatchers.IO) {
-        val cleanUrl = webhookUrl.trim()
+        val cleanUrl = normalizeAppsScriptUrl(webhookUrl)
         if (cleanUrl.isBlank()) {
             return@withContext Result.failure(IllegalStateException("Google Sheets Web App URL is not configured."))
         }
@@ -318,69 +424,88 @@ object ReceiptScannerAndSheetsService {
                 }
             }
 
-            val payload = JSONObject().apply {
+            val payloadBytes = JSONObject().apply {
                 put("spreadsheetId", spreadsheetId.trim().ifBlank { DEFAULT_SPREADSHEET_ID })
                 put("receiptRow", receiptRow)
                 put("itemRows", itemRows)
-            }
+            }.toString().toByteArray(Charsets.UTF_8)
 
-            // Step 1: POST JSON payload to Apps Script with manual redirect handling.
-            // Google Apps Script runs doPost(e) and responds with HTTP 302 -> script.googleusercontent.com (which expects GET).
-            val postConn = (URL(cleanUrl).openConnection() as HttpURLConnection).apply {
-                requestMethod = "POST"
-                doOutput = true
-                instanceFollowRedirects = false
-                connectTimeout = 15_000
-                readTimeout = 25_000
-                setRequestProperty("Content-Type", "text/plain; charset=UTF-8")
-                setRequestProperty("Accept", "application/json")
-            }
-
-            postConn.outputStream.use { os ->
-                os.write(payload.toString().toByteArray(Charsets.UTF_8))
-            }
-
-            var code = postConn.responseCode
-            var finalConn: HttpURLConnection = postConn
+            // Execute POST to Apps Script with smart redirect handling:
+            // - Redirects to script.googleusercontent.com are the post-execution result echo (use GET).
+            // - Redirects still on script.google.com/macros/ (e.g. URL canonicalization) must keep POST.
+            var currentUrl = cleanUrl
+            var usePost = true
+            var code = 0
+            var body = ""
             var hops = 0
 
-            while (code in listOf(301, 302, 303, 307, 308) && hops < 5) {
-                val location = finalConn.getHeaderField("Location") ?: break
-                finalConn.disconnect()
-                if (location.contains("accounts.google.com", ignoreCase = true) ||
-                    location.contains("ServiceLogin", ignoreCase = true)
-                ) {
-                    return@withContext Result.failure(
-                        RuntimeException("Access denied (Google Login). In Apps Script -> Deploy -> Manage deployments -> set 'Who has access' to 'Anyone'.")
-                    )
-                }
-                val nextConn = (URL(location).openConnection() as HttpURLConnection).apply {
-                    requestMethod = "GET"
+            while (hops < 6) {
+                val conn = (URL(currentUrl).openConnection() as HttpURLConnection).apply {
+                    requestMethod = if (usePost) "POST" else "GET"
+                    doOutput = usePost
                     instanceFollowRedirects = false
                     connectTimeout = 15_000
                     readTimeout = 25_000
                     setRequestProperty("Accept", "application/json")
+                    setRequestProperty("User-Agent", "NutriTrack/3.0")
+                    if (usePost) {
+                        setRequestProperty("Content-Type", "text/plain; charset=UTF-8")
+                        setFixedLengthStreamingMode(payloadBytes.size)
+                    }
                 }
-                code = nextConn.responseCode
-                finalConn = nextConn
-                hops++
-            }
 
-            val body = try {
-                val stream = if (code in 200..299) finalConn.inputStream else finalConn.errorStream
-                stream?.bufferedReader()?.use { it.readText() }?.trim().orEmpty()
-            } catch (_: Exception) {
-                ""
-            } finally {
-                finalConn.disconnect()
+                if (usePost) {
+                    conn.outputStream.use { os -> os.write(payloadBytes) }
+                }
+
+                code = conn.responseCode
+                if (code in listOf(301, 302, 303, 307, 308)) {
+                    val location = conn.getHeaderField("Location")
+                    conn.disconnect()
+                    if (location.isNullOrBlank()) break
+                    if (location.contains("accounts.google.com", ignoreCase = true) ||
+                        location.contains("ServiceLogin", ignoreCase = true)
+                    ) {
+                        return@withContext Result.failure(
+                            RuntimeException("Access denied (Google Login). In Apps Script -> Deploy -> Manage deployments -> set 'Who has access' to 'Anyone'.")
+                        )
+                    }
+                    // Only switch POST -> GET when Google redirects to the execution echo host (googleusercontent.com)
+                    // or explicitly uses 303 See Other.
+                    val isEchoRedirect = location.contains("googleusercontent.com", ignoreCase = true) || code == 303
+                    usePost = usePost && !isEchoRedirect && location.contains("script.google.com", ignoreCase = true)
+                    currentUrl = location
+                    hops++
+                    continue
+                }
+
+                body = try {
+                    val stream = if (code in 200..299) conn.inputStream else conn.errorStream
+                    stream?.bufferedReader()?.use { it.readText() }?.trim().orEmpty()
+                } catch (_: Exception) {
+                    ""
+                } finally {
+                    conn.disconnect()
+                }
+                break
             }
 
             when {
                 code in 200..299 -> {
                     if (body.startsWith("<!DOCTYPE", ignoreCase = true) || body.startsWith("<html", ignoreCase = true)) {
+                        val details = extractHtmlErrorSummary(body)
                         Result.failure(
-                            RuntimeException("Apps Script returned an HTML page instead of JSON. Make sure 'Who has access' is set to 'Anyone' and re-deploy a new version.")
+                            RuntimeException("Apps Script error: ${details.ifBlank { "Returned HTML instead of JSON. Re-paste the updated script and deploy a new version." }}")
                         )
+                    } else if (body.startsWith("{")) {
+                        val json = runCatching { JSONObject(body) }.getOrNull()
+                        if (json?.optString("status").equals("error", ignoreCase = true)) {
+                            Result.failure(
+                                RuntimeException("Apps Script error: ${json?.optString("message").orEmpty().ifBlank { "Unknown script error" }}")
+                            )
+                        } else {
+                            Result.success("Synced 1 receipt & ${receipt.items.size} items to Grocery Spending Tracker!")
+                        }
                     } else {
                         Result.success("Synced 1 receipt & ${receipt.items.size} items to Grocery Spending Tracker!")
                     }
@@ -391,12 +516,36 @@ object ReceiptScannerAndSheetsService {
                     )
                 }
                 else -> {
-                    Result.failure(RuntimeException("Google Sheets returned HTTP $code"))
+                    val snippet = extractHtmlErrorSummary(body)
+                    Result.failure(
+                        RuntimeException(
+                            if (snippet.isNotBlank()) "Google Sheets HTTP $code: $snippet"
+                            else "Google Sheets returned HTTP $code"
+                        )
+                    )
                 }
             }
         } catch (e: Exception) {
             Result.failure(e)
         }
+    }
+
+    private fun extractHtmlErrorSummary(rawBody: String): String {
+        if (rawBody.isBlank()) return ""
+        val withoutBlocks = rawBody
+            .replace(Regex("(?is)<style[^>]*>.*?</style>"), " ")
+            .replace(Regex("(?is)<script[^>]*>.*?</script>"), " ")
+            .replace(Regex("(?is)<title[^>]*>.*?</title>"), " ")
+        val text = withoutBlocks
+            .replace(Regex("<[^>]+>"), " ")
+            .replace("&quot;", "\"")
+            .replace("&#39;", "'")
+            .replace("&amp;", "&")
+            .replace("&lt;", "<")
+            .replace("&gt;", ">")
+            .replace(Regex("\\s+"), " ")
+            .trim()
+        return text.take(180)
     }
 
     /**
