@@ -132,10 +132,12 @@ fun MainScreen(
     val customFoods by repo.customFoods.collectAsState()
     val userProfile by repo.userProfile.collectAsState()
     val exerciseLogs by repo.exerciseLogs.collectAsState()
+    val receipts by repo.receipts.collectAsState()
 
     var currentTab by rememberSaveable { mutableStateOf(NutriTrackTab.DIARY) }
     var diarySubView by rememberSaveable { mutableIntStateOf(0) } // 0 = Overview, 1 = Meals Timeline
     var searchSubView by rememberSaveable { mutableIntStateOf(0) } // 0 = Search & Scan, 1 = Favourites
+    var shoppingSubView by rememberSaveable { mutableIntStateOf(0) } // 0 = Shopping List, 1 = Receipts & Spending
     var launchScannerInSearch by rememberSaveable { mutableStateOf(false) }
     var targetMealSlotInSearch by rememberSaveable { mutableStateOf<MealSlot?>(null) }
     var showUserProfileScreen by rememberSaveable { mutableStateOf(false) }
@@ -850,18 +852,76 @@ fun MainScreen(
                                     }
 
                                     NutriTrackTab.SHOPPING -> {
-                                        ShoppingScreen(
-                                            items = shoppingList,
-                                            recipes = recipes,
-                                            onAddItem = { name, qty, cat -> repo.addShoppingItem(name, qty, cat) },
-                                            onUpdateItem = { id, name, qty, cat -> repo.updateShoppingItem(id, name, qty, cat) },
-                                            onToggleItem = { id -> repo.toggleShoppingItem(id) },
-                                            onRemoveItem = { id -> repo.removeShoppingItem(id) },
-                                            onClearChecked = repo::clearCheckedShoppingItems,
-                                            onImportRecipeIngredients = { recipe ->
-                                                repo.addRecipeIngredientsToShoppingList(recipe)
-                                            }
+                                        val shoppingPagerState = rememberPagerState(
+                                            initialPage = shoppingSubView.coerceIn(0, 1),
+                                            pageCount = { 2 }
                                         )
+                                        val shoppingPagerScope = rememberCoroutineScope()
+
+                                        LaunchedEffect(shoppingPagerState.currentPage) {
+                                            if (shoppingSubView != shoppingPagerState.currentPage) {
+                                                haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                                                shoppingSubView = shoppingPagerState.currentPage
+                                            }
+                                        }
+                                        LaunchedEffect(shoppingSubView) {
+                                            val target = shoppingSubView.coerceIn(0, 1)
+                                            if (shoppingPagerState.currentPage != target && !shoppingPagerState.isScrollInProgress) {
+                                                shoppingPagerState.animateScrollToPage(target)
+                                            }
+                                        }
+
+                                        Column(modifier = Modifier.fillMaxSize()) {
+                                            SegmentedSubTabSwitcher(
+                                                options = listOf("Shopping List", "Receipts (${receipts.size})"),
+                                                selectedIndex = shoppingPagerState.currentPage,
+                                                onSelect = { target ->
+                                                    haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                                                    shoppingSubView = target
+                                                    shoppingPagerScope.launch {
+                                                        shoppingPagerState.animateScrollToPage(target)
+                                                    }
+                                                }
+                                            )
+                                            HorizontalPager(
+                                                state = shoppingPagerState,
+                                                modifier = Modifier
+                                                    .weight(1f)
+                                                    .fillMaxWidth()
+                                            ) { page ->
+                                                if (page == 0) {
+                                                    ShoppingScreen(
+                                                        items = shoppingList,
+                                                        recipes = recipes,
+                                                        onAddItem = { name, qty, cat -> repo.addShoppingItem(name, qty, cat) },
+                                                        onUpdateItem = { id, name, qty, cat -> repo.updateShoppingItem(id, name, qty, cat) },
+                                                        onToggleItem = { id -> repo.toggleShoppingItem(id) },
+                                                        onRemoveItem = { id -> repo.removeShoppingItem(id) },
+                                                        onClearChecked = repo::clearCheckedShoppingItems,
+                                                        onImportRecipeIngredients = { recipe ->
+                                                            repo.addRecipeIngredientsToShoppingList(recipe)
+                                                        }
+                                                    )
+                                                } else {
+                                                    com.nutritrack.app.ui.screens.ReceiptTrackingScreen(
+                                                        receipts = receipts,
+                                                        spreadsheetId = syncSettings.receiptSpreadsheetId,
+                                                        webhookUrl = syncSettings.receiptSheetsWebhookUrl,
+                                                        onAddReceipt = { receipt -> repo.addReceipt(receipt) },
+                                                        onMarkReceiptSynced = { id -> repo.markReceiptSynced(id) },
+                                                        onDeleteReceipt = { id -> repo.deleteReceipt(id) },
+                                                        onUpdateSheetConfig = { newSheetId, newWebhook ->
+                                                            repo.updateSyncSettings {
+                                                                it.copy(
+                                                                    receiptSpreadsheetId = newSheetId,
+                                                                    receiptSheetsWebhookUrl = newWebhook
+                                                                )
+                                                            }
+                                                        }
+                                                    )
+                                                }
+                                            }
+                                        }
                                     }
                                 }
                             }

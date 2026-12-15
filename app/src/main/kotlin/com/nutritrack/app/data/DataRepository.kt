@@ -140,8 +140,31 @@ class NutriTrackRepository(private val appContext: Context? = null) {
     private val _exerciseLogs = MutableStateFlow<List<ExerciseLogEntry>>(emptyList())
     val exerciseLogs: StateFlow<List<ExerciseLogEntry>> = _exerciseLogs.asStateFlow()
 
+    private val _receipts = MutableStateFlow<List<GroceryReceipt>>(emptyList())
+    val receipts: StateFlow<List<GroceryReceipt>> = _receipts.asStateFlow()
+
     init {
         loadFromLocalDisk()
+    }
+
+    fun addReceipt(receipt: GroceryReceipt) {
+        _receipts.update { list ->
+            (listOf(receipt) + list.filterNot { it.id == receipt.id })
+                .sortedByDescending { it.dateIso }
+        }
+        persistToLocalDisk()
+    }
+
+    fun markReceiptSynced(receiptId: String) {
+        _receipts.update { list ->
+            list.map { if (it.id == receiptId) it.copy(syncedToSheet = true) else it }
+        }
+        persistToLocalDisk()
+    }
+
+    fun deleteReceipt(receiptId: String) {
+        _receipts.update { list -> list.filterNot { it.id == receiptId } }
+        persistToLocalDisk()
     }
 
     fun isFavoriteFood(foodId: String): Boolean =
@@ -1159,7 +1182,8 @@ class NutriTrackRepository(private val appContext: Context? = null) {
             shoppingList = _shoppingList.value,
             customFoods = _customFoods.value,
             favoriteFoods = _favoriteFoods.value,
-            exerciseLogs = _exerciseLogs.value
+            exerciseLogs = _exerciseLogs.value,
+            receipts = _receipts.value
         )
         return json.encodeToString(payload)
     }
@@ -1200,6 +1224,9 @@ class NutriTrackRepository(private val appContext: Context? = null) {
             }
             if (payload.exerciseLogs.isNotEmpty()) {
                 _exerciseLogs.value = payload.exerciseLogs
+            }
+            if (payload.receipts.isNotEmpty()) {
+                _receipts.value = payload.receipts
             }
             persistToLocalDisk()
             true

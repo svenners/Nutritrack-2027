@@ -1,0 +1,407 @@
+package com.nutritrack.app.data
+
+import android.graphics.Bitmap
+import android.util.Base64
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
+import org.json.JSONArray
+import org.json.JSONObject
+import java.io.ByteArrayOutputStream
+import java.net.HttpURLConnection
+import java.net.URL
+import java.time.LocalDate
+import java.util.Locale
+import kotlin.math.max
+import kotlin.math.roundToInt
+
+/**
+ * AI Receipt Scanner & Google Sheets Sync service tailored to the user's
+ * "Grocery Spending Tracker" spreadsheet schema:
+ *   - Sheet 1: "Receipts Log" (Date, Store, Location, Currency, Gross Subtotal, Discounts, Net Paid, Payment Method, Notes)
+ *   - Sheet 2: "Itemized Purchases" (Date, Store, Receipt Description, Item Name, Category, Qty / Weight, Unit, Unit Price, Gross Total, Discount, Net Total, Currency)
+ *   - Sheet 3: "Category & Monthly Summary" (auto-calculated via SUMIFS / COUNTIFS)
+ */
+object ReceiptScannerAndSheetsService {
+
+    private const val MODEL_ID = "gemini-3.8-flash"
+
+    const val DEFAULT_SPREADSHEET_ID = "1EeCXvFh7q-bvi3csbC6hz7K8Srzb45CbEfc4zU7BFxI"
+
+    val RECEIPT_CATEGORIES = listOf(
+        "Meat & Poultry",
+        "Produce",
+        "Seafood",
+        "Coffee & Breakfast",
+        "Pantry & Condiments",
+        "Deli & Dairy",
+        "Snacks & Bakery",
+        "Dairy & Eggs",
+        "Beverages",
+        "Household & Other"
+    )
+
+    val APPS_SCRIPT_TEMPLATE = """
+        // Paste in Google Sheets -> Extensions -> Apps Script -> Deploy -> New deployment -> Web app (Execute as: Me, Access: Anyone)
+        function doPost(e) {
+          var data = JSON.parse(e.postData.contents);
+          var ss = SpreadsheetApp.openById(data.spreadsheetId || "$DEFAULT_SPREADSHEET_ID");
+          var logSheet = ss.getSheetByName("Receipts Log");
+          var itemsSheet = ss.getSheetByName("Itemized Purchases");
+          if (data.receiptRow && logSheet) {
+            logSheet.appendRow(data.receiptRow);
+          }
+          if (data.itemRows && itemsSheet) {
+            data.itemRows.forEach(function(r) { itemsSheet.appendRow(r); });
+          }
+          return ContentService.createTextOutput(JSON.stringify({ status: "ok", rowsAdded: (data.itemRows || []).length }))
+            .setMimeType(ContentService.MimeType.JSON);
+        }
+    """.trimIndent()
+
+    /**
+     * Scans a grocery receipt photo (Brazilian NFC-e / Cupom Fiscal, Portuguese Continente / Pingo Doce,
+     * or international supermarket receipts) using Gemini 3.8 Flash and returns a structured GroceryReceipt
+     * matching the exact Grocery Spending Tracker spreadsheet columns.
+     */
+    suspend fun scanReceiptWithGemini(bitmap: Bitmap): GroceryReceipt? = withContext(Dispatchers.IO) {
+        val key = GeminiLabelVisionService.apiKey?.trim()
+        if (key.isNullOrBlank()) return@withContext null
+
+        try {
+            val scaled = downscaleBitmap(bitmap, maxDim = 1800)
+            val baos = ByteArrayOutputStream()
+            scaled.compress(Bitmap.CompressFormat.JPEG, 85, baos)
+            val base64Jpeg = Base64.encodeToString(baos.toByteArray(), Base64.NO_WRAP)
+
+            val todayIso = LocalDate.now().toString()
+            val categoriesCsv = RECEIPT_CATEGORIES.joinToString(", ")
+
+            val prompt = """
+                You are an expert grocery receipt parser for Brazil (e.g. Zona Sul, Pão de Açúcar, Carrefour — BRL) and Portugal (e.g. Continente, Pingo Doce, Auchan, Lidl — EUR).
+                Read every line item on this grocery receipt carefully and return ONLY a single valid JSON object with this exact schema:
+                {
+                  "dateIso": "YYYY-MM-DD (use $todayIso if not visible)",
+                  "store": "Full store name & branch (e.g. Supermercado Zona Sul (Loja 12) or Continente (CBD Via Catarina))",
+                  "shortStore": "Short store name for itemized tab (e.g. Zona Sul - Leme or Continente - Via Catarina)",
+                  "location": "Neighborhood, City, Country (e.g. Leme, Rio de Janeiro, Brazil or Porto, Portugal)",
+                  "currency": "BRL or EUR",
+                  "grossSubtotal": 0.0,
+                  "discounts": 0.0,
+                  "netPaid": 0.0,
+                  "paymentMethod": "e.g. Mastercard Debit, Credit Card, PIX, Card, Cash",
+                  "notes": "Loyalty discount or receipt reference + item count",
+                  "items": [
+                    {
+                      "receiptDescription": "Exact raw abbreviated text from receipt (e.g. CARNE MOI)",
+                      "itemName": "Clean human-readable English product name (e.g. Ground Beef)",
+                      "category": "MUST be exactly one of: $categoriesCsv",
+                      "quantity": 1.0,
+                      "unit": "un, kg, g, L, or ml",
+                      "unitPrice": 0.0,
+                      "grossTotal": 0.0,
+                      "discount": 0.0,
+                      "netTotal": 0.0
+                    }
+                  ]
+                }
+                Rules:
+                - Every number must use dot decimals (no currency symbols).
+                - Discounts should be positive numbers (e.g. 1.62, not -1.62), and netTotal = grossTotal - discount.
+                - Verify that sum of item netTotals closely matches netPaid and grossSubtotal - discounts = netPaid.
+                - Map every item category strictly to one of the listed categories so Google Sheets SUMIFS formulas match.
+            """.trimIndent()
+
+            val requestBody = JSONObject().apply {
+                put(
+                    "contents",
+                    JSONArray().put(
+                        JSONObject().put(
+                            "parts",
+                            JSONArray()
+                                .put(JSONObject().put("text", prompt))
+                                .put(
+                                    JSONObject().put(
+                                        "inline_data",
+                                        JSONObject()
+                                            .put("mime_type", "image/jpeg")
+                                            .put("data", base64Jpeg)
+                                    )
+                                )
+                        )
+                    )
+                )
+                put(
+                    "generationConfig",
+                    JSONObject()
+                        .put("responseMimeType", "application/json")
+                        .put(
+                            "thinkingConfig",
+                            JSONObject().put("thinkingLevel", "LOW")
+                        )
+                )
+            }
+
+            val url = URL("https://generativelanguage.googleapis.com/v1beta/models/$MODEL_ID:generateContent?key=$key")
+            val conn = (url.openConnection() as HttpURLConnection).apply {
+                requestMethod = "POST"
+                doOutput = true
+                connectTimeout = 15_000
+                readTimeout = 45_000
+                setRequestProperty("Content-Type", "application/json; charset=UTF-8")
+            }
+
+            conn.outputStream.use { os ->
+                os.write(requestBody.toString().toByteArray(Charsets.UTF_8))
+            }
+
+            if (conn.responseCode != 200) return@withContext null
+
+            val responseText = conn.inputStream.bufferedReader().use { it.readText() }
+            val root = JSONObject(responseText)
+            val parts = root.optJSONArray("candidates")
+                ?.optJSONObject(0)
+                ?.optJSONObject("content")
+                ?.optJSONArray("parts")
+                ?: return@withContext null
+
+            var textContent: String? = null
+            for (i in 0 until parts.length()) {
+                val part = parts.optJSONObject(i) ?: continue
+                if (part.optBoolean("thought", false)) continue
+                val text = part.optString("text", "").trim()
+                if (text.isNotEmpty()) {
+                    textContent = text
+                    break
+                }
+            }
+            val cleaned = textContent
+                ?.removePrefix("```json")
+                ?.removePrefix("```")
+                ?.removeSuffix("```")
+                ?.trim()
+                ?: return@withContext null
+
+            val start = cleaned.indexOf('{')
+            val end = cleaned.lastIndexOf('}')
+            if (start == -1 || end == -1 || end <= start) return@withContext null
+
+            val obj = JSONObject(cleaned.substring(start, end + 1))
+            val nowMs = System.currentTimeMillis()
+            val dateIso = obj.optString("dateIso", todayIso).trim().ifBlank { todayIso }
+            val store = obj.optString("store", "").trim().ifBlank { "Grocery Store" }
+            val shortStore = obj.optString("shortStore", "").trim().ifBlank { store }
+            val location = obj.optString("location", "").trim()
+            val currency = obj.optString("currency", "BRL").trim().uppercase(Locale.US).let {
+                if (it in listOf("BRL", "EUR", "USD", "GBP")) it else "BRL"
+            }
+
+            val itemsArray = obj.optJSONArray("items") ?: JSONArray()
+            val parsedItems = mutableListOf<ReceiptLineItem>()
+            for (i in 0 until itemsArray.length()) {
+                val itObj = itemsArray.optJSONObject(i) ?: continue
+                val rawDesc = itObj.optString("receiptDescription", "").trim()
+                val itemName = itObj.optString("itemName", "").trim().ifBlank { rawDesc }
+                if (itemName.isBlank()) continue
+                val rawCat = itObj.optString("category", "Pantry & Condiments").trim()
+                val matchedCat = RECEIPT_CATEGORIES.firstOrNull { it.equals(rawCat, ignoreCase = true) }
+                    ?: "Pantry & Condiments"
+                val qty = round3(itObj.optDouble("quantity", 1.0).coerceAtLeast(0.001))
+                val unit = itObj.optString("unit", "un").trim().ifBlank { "un" }
+                val unitPrice = round2(itObj.optDouble("unitPrice", 0.0).coerceAtLeast(0.0))
+                val gross = round2(itObj.optDouble("grossTotal", unitPrice * qty).coerceAtLeast(0.0))
+                val disc = round2(itObj.optDouble("discount", 0.0).coerceAtLeast(0.0))
+                val net = round2(itObj.optDouble("netTotal", (gross - disc).coerceAtLeast(0.0)).coerceAtLeast(0.0))
+
+                parsedItems.add(
+                    ReceiptLineItem(
+                        id = "ri_${nowMs}_$i",
+                        receiptDescription = rawDesc.ifBlank { itemName },
+                        itemName = itemName,
+                        category = matchedCat,
+                        quantity = qty,
+                        unit = unit,
+                        unitPrice = unitPrice,
+                        grossTotal = gross,
+                        discount = disc,
+                        netTotal = net
+                    )
+                )
+            }
+
+            val sumGross = round2(parsedItems.sumOf { it.grossTotal })
+            val sumDisc = round2(parsedItems.sumOf { it.discount })
+            val sumNet = round2(parsedItems.sumOf { it.netTotal })
+
+            val grossSubtotal = round2(obj.optDouble("grossSubtotal", sumGross).let { if (it > 0.0) it else sumGross })
+            val discounts = round2(obj.optDouble("discounts", sumDisc).coerceAtLeast(0.0))
+            val netPaid = round2(
+                obj.optDouble("netPaid", (grossSubtotal - discounts).coerceAtLeast(0.0))
+                    .let { if (it > 0.0) it else sumNet }
+            )
+            val paymentMethod = obj.optString("paymentMethod", "Card").trim().ifBlank { "Card" }
+            val notes = obj.optString("notes", "").trim().ifBlank { "${parsedItems.size} items scanned" }
+
+            GroceryReceipt(
+                id = "rcpt_$nowMs",
+                dateIso = dateIso,
+                store = store,
+                shortStore = shortStore,
+                location = location,
+                currency = currency,
+                grossSubtotal = grossSubtotal,
+                discounts = discounts,
+                netPaid = netPaid,
+                paymentMethod = paymentMethod,
+                notes = notes,
+                items = parsedItems,
+                syncedToSheet = false
+            )
+        } catch (_: Exception) {
+            null
+        }
+    }
+
+    /**
+     * Appends the receipt summary row to 'Receipts Log' and all line items to 'Itemized Purchases'
+     * via the user's Google Apps Script Web App URL.
+     */
+    suspend fun appendReceiptToGoogleSheet(
+        webhookUrl: String,
+        spreadsheetId: String,
+        receipt: GroceryReceipt
+    ): Result<String> = withContext(Dispatchers.IO) {
+        val cleanUrl = webhookUrl.trim()
+        if (cleanUrl.isBlank()) {
+            return@withContext Result.failure(IllegalStateException("Google Sheets Web App URL is not configured."))
+        }
+        try {
+            val receiptRow = JSONArray().apply {
+                put(receipt.dateIso)
+                put(receipt.store)
+                put(receipt.location)
+                put(receipt.currency)
+                put(round2(receipt.grossSubtotal))
+                put(round2(receipt.discounts))
+                put(round2(receipt.netPaid))
+                put(receipt.paymentMethod)
+                put(receipt.notes)
+            }
+            val itemRows = JSONArray().apply {
+                receipt.items.forEach { item ->
+                    put(
+                        JSONArray().apply {
+                            put(receipt.dateIso)
+                            put(receipt.shortStore.ifBlank { receipt.store })
+                            put(item.receiptDescription)
+                            put(item.itemName)
+                            put(item.category)
+                            put(item.quantity)
+                            put(item.unit)
+                            put(round2(item.unitPrice))
+                            put(round2(item.grossTotal))
+                            put(round2(item.discount))
+                            put(round2(item.netTotal))
+                            put(receipt.currency)
+                        }
+                    )
+                }
+            }
+
+            val payload = JSONObject().apply {
+                put("spreadsheetId", spreadsheetId.trim().ifBlank { DEFAULT_SPREADSHEET_ID })
+                put("receiptRow", receiptRow)
+                put("itemRows", itemRows)
+            }
+
+            val conn = (URL(cleanUrl).openConnection() as HttpURLConnection).apply {
+                requestMethod = "POST"
+                doOutput = true
+                instanceFollowRedirects = true
+                connectTimeout = 12_000
+                readTimeout = 20_000
+                setRequestProperty("Content-Type", "application/json; charset=UTF-8")
+            }
+
+            conn.outputStream.use { os ->
+                os.write(payload.toString().toByteArray(Charsets.UTF_8))
+            }
+
+            val code = conn.responseCode
+            if (code in 200..399) {
+                Result.success("Synced 1 receipt & ${receipt.items.size} items to Grocery Spending Tracker!")
+            } else {
+                Result.failure(RuntimeException("Google Sheets returned HTTP $code"))
+            }
+        } catch (e: Exception) {
+            Result.failure(e)
+        }
+    }
+
+    /**
+     * Formats exact tab-separated rows ready to paste directly into 'Receipts Log' and 'Itemized Purchases'.
+     */
+    fun formatReceiptAsTsv(receipt: GroceryReceipt): String {
+        val logLine = listOf(
+            receipt.dateIso,
+            receipt.store,
+            receipt.location,
+            receipt.currency,
+            formatNum(receipt.grossSubtotal),
+            formatNum(receipt.discounts),
+            formatNum(receipt.netPaid),
+            receipt.paymentMethod,
+            receipt.notes
+        ).joinToString("\t")
+
+        val itemLines = receipt.items.joinToString("\n") { item ->
+            listOf(
+                receipt.dateIso,
+                receipt.shortStore.ifBlank { receipt.store },
+                item.receiptDescription,
+                item.itemName,
+                item.category,
+                item.quantity.toString(),
+                item.unit,
+                formatNum(item.unitPrice),
+                formatNum(item.grossTotal),
+                formatNum(item.discount),
+                formatNum(item.netTotal),
+                receipt.currency
+            ).joinToString("\t")
+        }
+
+        return buildString {
+            appendLine("--- Receipts Log Row ---")
+            appendLine(logLine)
+            if (itemLines.isNotBlank()) {
+                appendLine()
+                appendLine("--- Itemized Purchases Rows ---")
+                append(itemLines)
+            }
+        }
+    }
+
+    fun formatCurrency(amount: Double, currency: String): String {
+        val symbol = when (currency.uppercase(Locale.US)) {
+            "BRL" -> "R$"
+            "EUR" -> "€"
+            "GBP" -> "£"
+            else -> "$"
+        }
+        return String.format(Locale.US, "%s %.2f", symbol, amount)
+    }
+
+    private fun formatNum(v: Double): String = String.format(Locale.US, "%.2f", v)
+
+    private fun downscaleBitmap(bitmap: Bitmap, maxDim: Int): Bitmap {
+        val longest = max(bitmap.width, bitmap.height)
+        if (longest <= maxDim) return bitmap
+        val scale = maxDim.toFloat() / longest.toFloat()
+        val w = (bitmap.width * scale).roundToInt().coerceAtLeast(1)
+        val h = (bitmap.height * scale).roundToInt().coerceAtLeast(1)
+        return Bitmap.createScaledBitmap(bitmap, w, h, true)
+    }
+
+    private fun round2(v: Double): Double = (v * 100.0).roundToInt() / 100.0
+    private fun round3(v: Double): Double = (v * 1000.0).roundToInt() / 1000.0
+}

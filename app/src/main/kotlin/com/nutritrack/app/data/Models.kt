@@ -506,7 +506,9 @@ data class SyncSettings(
     val fastingStartEpochMs: Long? = null,
     val fastingTargetHours: Int = 16,
     val streakFreezesRemaining: Int = 2,
-    val overviewCards: OverviewCardsConfig = OverviewCardsConfig()
+    val overviewCards: OverviewCardsConfig = OverviewCardsConfig(),
+    val receiptSpreadsheetId: String = "1EeCXvFh7q-bvi3csbC6hz7K8Srzb45CbEfc4zU7BFxI",
+    val receiptSheetsWebhookUrl: String = ""
 )
 
 @Serializable
@@ -658,6 +660,37 @@ data class UserProfile(
 fun defaultWeightHistory(): List<WeightLogEntry> = emptyList()
 
 @Serializable
+data class ReceiptLineItem(
+    val id: String,
+    val receiptDescription: String,
+    val itemName: String,
+    val category: String = "Pantry & Condiments",
+    val quantity: Double = 1.0,
+    val unit: String = "un",
+    val unitPrice: Double = 0.0,
+    val grossTotal: Double = 0.0,
+    val discount: Double = 0.0,
+    val netTotal: Double = 0.0
+)
+
+@Serializable
+data class GroceryReceipt(
+    val id: String,
+    val dateIso: String,
+    val store: String,
+    val shortStore: String = store,
+    val location: String = "",
+    val currency: String = "BRL",
+    val grossSubtotal: Double = 0.0,
+    val discounts: Double = 0.0,
+    val netPaid: Double = 0.0,
+    val paymentMethod: String = "Card",
+    val notes: String = "",
+    val items: List<ReceiptLineItem> = emptyList(),
+    val syncedToSheet: Boolean = false
+)
+
+@Serializable
 data class NutriTrackBackupPayload(
     val version: String = "2.10.4-rc",
     val exportedAtIso: String,
@@ -670,5 +703,6 @@ data class NutriTrackBackupPayload(
     val shoppingList: List<ShoppingItem>,
     val customFoods: List<FoodItem> = emptyList(),
     val favoriteFoods: List<FoodItem> = emptyList(),
-    val exerciseLogs: List<ExerciseLogEntry> = emptyList()
+    val exerciseLogs: List<ExerciseLogEntry> = emptyList(),
+    val receipts: List<GroceryReceipt> = emptyList()
 )
