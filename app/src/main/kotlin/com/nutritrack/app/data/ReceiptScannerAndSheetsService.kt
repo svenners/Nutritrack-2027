@@ -41,8 +41,42 @@ object ReceiptScannerAndSheetsService {
     )
 
     val APPS_SCRIPT_TEMPLATE = """
-        // Paste in Google Sheets -> Extensions -> Apps Script -> Deploy -> New deployment -> Web app (Execute as: Me, Access: Anyone)
+        // Paste in Google Sheets -> Extensions -> Apps Script -> Deploy -> Manage deployments -> Edit -> New version
         function doGet(e) {
+          var action = (e && e.parameter && e.parameter.action) ? e.parameter.action : "";
+          if (action === "history") {
+            try {
+              var sid = (e && e.parameter && e.parameter.spreadsheetId) ? e.parameter.spreadsheetId : "$DEFAULT_SPREADSHEET_ID";
+              var ss = SpreadsheetApp.getActiveSpreadsheet() || SpreadsheetApp.openById(sid);
+              var itemsSheet = ss.getSheetByName("Itemized Purchases");
+              var rows = itemsSheet ? itemsSheet.getDataRange().getValues() : [];
+              var items = [];
+              for (var i = 1; i < rows.length; i++) {
+                var r = rows[i];
+                if (!r[0] && !r[3]) continue;
+                var dateVal = (r[0] instanceof Date) ? Utilities.formatDate(r[0], Session.getScriptTimeZone(), "yyyy-MM-dd") : String(r[0] || "").trim();
+                items.push({
+                  dateIso: dateVal,
+                  store: String(r[1] || "").trim(),
+                  receiptDescription: String(r[2] || "").trim(),
+                  itemName: String(r[3] || "").trim(),
+                  category: String(r[4] || "Pantry & Condiments").trim(),
+                  quantity: Number(r[5]) || 1,
+                  unit: String(r[6] || "un").trim(),
+                  unitPrice: Number(r[7]) || 0,
+                  grossTotal: Number(r[8]) || 0,
+                  discount: Number(r[9]) || 0,
+                  netTotal: Number(r[10]) || 0,
+                  currency: String(r[11] || "BRL").trim()
+                });
+              }
+              return ContentService.createTextOutput(JSON.stringify({ status: "ok", items: items }))
+                .setMimeType(ContentService.MimeType.JSON);
+            } catch (err) {
+              return ContentService.createTextOutput(JSON.stringify({ status: "error", message: String(err) }))
+                .setMimeType(ContentService.MimeType.JSON);
+            }
+          }
           return ContentService.createTextOutput(JSON.stringify({ status: "ok", message: "NutriTrack Apps Script is ready" }))
             .setMimeType(ContentService.MimeType.JSON);
         }
@@ -362,6 +396,152 @@ object ReceiptScannerAndSheetsService {
                 }
                 else -> Result.failure(RuntimeException("HTTP $code: ${extractHtmlErrorSummary(body).ifBlank { "Unexpected response" }}"))
             }
+        } catch (e: Exception) {
+            Result.failure(e)
+        }
+    }
+
+    /**
+     * Fetches historical rows from the 'Itemized Purchases' tab via Apps Script doGet(?action=history)
+     * and groups them into synced GroceryReceipt objects for offline Price History analysis.
+     */
+    suspend fun fetchHistoryFromGoogleSheet(
+        webhookUrl: String,
+        spreadsheetId: String
+    ): Result<List<GroceryReceipt>> = withContext(Dispatchers.IO) {
+        val cleanUrl = normalizeAppsScriptUrl(webhookUrl)
+        if (cleanUrl.isBlank()) {
+            return@withContext Result.failure(IllegalStateException("Configure your Google Sheets Web App URL first."))
+        }
+        val sid = spreadsheetId.trim().ifBlank { DEFAULT_SPREADSHEET_ID }
+        val separator = if (cleanUrl.contains("?")) "&" else "?"
+        val historyUrl = "${cleanUrl}${separator}action=history&spreadsheetId=${java.net.URLEncoder.encode(sid, "UTF-8")}"
+
+        try {
+            var currentUrl = historyUrl
+            var code = 0
+            var body = ""
+            var hops = 0
+            while (hops < 6) {
+                val conn = (URL(currentUrl).openConnection() as HttpURLConnection).apply {
+                    requestMethod = "GET"
+                    instanceFollowRedirects = false
+                    connectTimeout = 15_000
+                    readTimeout = 25_000
+                    setRequestProperty("Accept", "application/json")
+                    setRequestProperty("User-Agent", "NutriTrack/3.0")
+                }
+                code = conn.responseCode
+                if (code in listOf(301, 302, 303, 307, 308)) {
+                    val location = conn.getHeaderField("Location")
+                    conn.disconnect()
+                    if (location.isNullOrBlank()) break
+                    if (location.contains("accounts.google.com", ignoreCase = true) ||
+                        location.contains("ServiceLogin", ignoreCase = true)
+                    ) {
+                        return@withContext Result.failure(
+                            RuntimeException("Access denied (Google Login). Set 'Who has access' to 'Anyone' in Apps Script.")
+                        )
+                    }
+                    currentUrl = location
+                    hops++
+                    continue
+                }
+                body = try {
+                    val stream = if (code in 200..299) conn.inputStream else conn.errorStream
+                    stream?.bufferedReader()?.use { it.readText() }?.trim().orEmpty()
+                } catch (_: Exception) {
+                    ""
+                } finally {
+                    conn.disconnect()
+                }
+                break
+            }
+
+            if (code !in 200..299) {
+                return@withContext Result.failure(RuntimeException("Google Sheets returned HTTP $code"))
+            }
+            if (body.startsWith("<!DOCTYPE", ignoreCase = true) || body.startsWith("<html", ignoreCase = true)) {
+                val summary = extractHtmlErrorSummary(body)
+                return@withContext Result.failure(
+                    RuntimeException(
+                        if (summary.contains("doGet", ignoreCase = true)) {
+                            "Update your Apps Script with the latest template (adds doGet history import) and deploy a New version."
+                        } else {
+                            "Apps Script error: ${summary.ifBlank { "Returned HTML instead of JSON" }}"
+                        }
+                    )
+                )
+            }
+
+            val root = JSONObject(body)
+            if (root.optString("status").equals("error", ignoreCase = true)) {
+                return@withContext Result.failure(RuntimeException(root.optString("message", "Apps Script error")))
+            }
+            val arr = root.optJSONArray("items")
+                ?: return@withContext Result.failure(
+                    RuntimeException("Update your Apps Script with the latest template (adds doGet history import) and deploy a New version.")
+                )
+
+            // Group rows by (dateIso, store, currency) into synced GroceryReceipts
+            val grouped = linkedMapOf<Triple<String, String, String>, MutableList<ReceiptLineItem>>()
+            for (i in 0 until arr.length()) {
+                val obj = arr.optJSONObject(i) ?: continue
+                val dateIso = obj.optString("dateIso", "").trim().take(10)
+                val store = obj.optString("store", "").trim().ifBlank { "Grocery Store" }
+                val rawDesc = obj.optString("receiptDescription", "").trim()
+                val itemName = obj.optString("itemName", "").trim().ifBlank { rawDesc }
+                if (dateIso.isBlank() || itemName.isBlank()) continue
+                val category = obj.optString("category", "Pantry & Condiments").trim().ifBlank { "Pantry & Condiments" }
+                val qty = round3(obj.optDouble("quantity", 1.0).coerceAtLeast(0.001))
+                val unit = obj.optString("unit", "un").trim().ifBlank { "un" }
+                val unitPrice = round2(obj.optDouble("unitPrice", 0.0).coerceAtLeast(0.0))
+                val gross = round2(obj.optDouble("grossTotal", unitPrice * qty).coerceAtLeast(0.0))
+                val disc = round2(obj.optDouble("discount", 0.0).coerceAtLeast(0.0))
+                val net = round2(obj.optDouble("netTotal", (gross - disc).coerceAtLeast(0.0)).coerceAtLeast(0.0))
+                val cur = obj.optString("currency", "BRL").trim().uppercase(Locale.US).ifBlank { "BRL" }
+
+                val key = Triple(dateIso, store, cur)
+                val list = grouped.getOrPut(key) { mutableListOf() }
+                list.add(
+                    ReceiptLineItem(
+                        id = "sheet_${dateIso}_${store.hashCode()}_$i",
+                        receiptDescription = rawDesc.ifBlank { itemName },
+                        itemName = itemName,
+                        category = category,
+                        quantity = qty,
+                        unit = unit,
+                        unitPrice = unitPrice,
+                        grossTotal = gross,
+                        discount = disc,
+                        netTotal = net
+                    )
+                )
+            }
+
+            val receipts = grouped.entries.mapIndexed { idx, (key, items) ->
+                val (dateIso, store, cur) = key
+                val sumGross = round2(items.sumOf { it.grossTotal })
+                val sumDisc = round2(items.sumOf { it.discount })
+                val sumNet = round2(items.sumOf { it.netTotal })
+                GroceryReceipt(
+                    id = "sheet_rcpt_${dateIso}_${store.hashCode()}_$idx",
+                    dateIso = dateIso,
+                    store = store,
+                    shortStore = store,
+                    location = "",
+                    currency = cur,
+                    grossSubtotal = sumGross,
+                    discounts = sumDisc,
+                    netPaid = sumNet,
+                    paymentMethod = "Sheet Import",
+                    notes = "Imported ${items.size} items from Google Sheet",
+                    items = items,
+                    syncedToSheet = true
+                )
+            }.sortedByDescending { it.dateIso }
+
+            Result.success(receipts)
         } catch (e: Exception) {
             Result.failure(e)
         }

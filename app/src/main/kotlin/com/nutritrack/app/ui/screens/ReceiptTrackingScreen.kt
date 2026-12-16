@@ -12,6 +12,7 @@ import android.provider.MediaStore
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.horizontalScroll
@@ -36,6 +37,7 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.CameraAlt
 import androidx.compose.material.icons.filled.CheckCircle
+import androidx.compose.material.icons.filled.Clear
 import androidx.compose.material.icons.filled.CloudUpload
 import androidx.compose.material.icons.filled.ContentCopy
 import androidx.compose.material.icons.filled.DeleteOutline
@@ -43,6 +45,8 @@ import androidx.compose.material.icons.filled.ExpandLess
 import androidx.compose.material.icons.filled.ExpandMore
 import androidx.compose.material.icons.filled.PhotoLibrary
 import androidx.compose.material.icons.filled.ReceiptLong
+import androidx.compose.material.icons.filled.Refresh
+import androidx.compose.material.icons.filled.Search
 import androidx.compose.material.icons.filled.Settings
 import androidx.compose.material.icons.filled.TableChart
 import androidx.compose.material3.AlertDialog
@@ -71,6 +75,11 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.graphics.Path
+import androidx.compose.ui.graphics.StrokeCap
+import androidx.compose.ui.graphics.StrokeJoin
+import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
@@ -79,6 +88,9 @@ import androidx.compose.ui.unit.sp
 import androidx.core.content.FileProvider
 import com.nutritrack.app.data.GeminiLabelVisionService
 import com.nutritrack.app.data.GroceryReceipt
+import com.nutritrack.app.data.ItemPriceHistory
+import com.nutritrack.app.data.PriceHistoryAnalyzer
+import com.nutritrack.app.data.PriceHistorySort
 import com.nutritrack.app.data.ReceiptScannerAndSheetsService
 import com.nutritrack.app.ui.theme.OnPrimaryFixedDark
 import com.nutritrack.app.ui.theme.PrimaryFixedMint
@@ -87,6 +99,7 @@ import com.nutritrack.app.ui.theme.SecondaryFixedPeach
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import java.io.File
+import java.util.Locale
 
 @Composable
 fun ReceiptTrackingScreen(
@@ -96,6 +109,7 @@ fun ReceiptTrackingScreen(
     onAddReceipt: (GroceryReceipt) -> Unit,
     onMarkReceiptSynced: (String) -> Unit,
     onDeleteReceipt: (String) -> Unit,
+    onMergeImportedReceipts: (List<GroceryReceipt>) -> Int = { 0 },
     onUpdateSheetConfig: (spreadsheetId: String, webhookUrl: String) -> Unit
 ) {
     val context = LocalContext.current
@@ -103,9 +117,13 @@ fun ReceiptTrackingScreen(
 
     var isScanning by remember { mutableStateOf(false) }
     var isSyncingId by remember { mutableStateOf<String?>(null) }
+    var isImportingHistory by remember { mutableStateOf(false) }
     var draftReceipt by remember { mutableStateOf<GroceryReceipt?>(null) }
     var showSheetSetupDialog by remember { mutableStateOf(false) }
+    var selectedSection by remember { mutableStateOf(0) } // 0 = Receipts, 1 = Price History
     var selectedCurrencyFilter by remember { mutableStateOf("ALL") }
+    var priceSearchQuery by remember { mutableStateOf("") }
+    var priceSort by remember { mutableStateOf(PriceHistorySort.RECENT) }
     var toastMessage by remember { mutableStateOf<String?>(null) }
     var pendingCameraUri by remember { mutableStateOf<Uri?>(null) }
 
@@ -194,6 +212,32 @@ fun ReceiptTrackingScreen(
         }
     }
 
+    fun importHistoryFromSheet() {
+        if (webhookUrl.isBlank()) {
+            showSheetSetupDialog = true
+            toastMessage = "Add your Google Sheets Web App URL to import history."
+            return
+        }
+        coroutineScope.launch {
+            isImportingHistory = true
+            val result = ReceiptScannerAndSheetsService.fetchHistoryFromGoogleSheet(
+                webhookUrl = webhookUrl,
+                spreadsheetId = spreadsheetId
+            )
+            isImportingHistory = false
+            result.onSuccess { imported ->
+                val added = onMergeImportedReceipts(imported)
+                toastMessage = when {
+                    imported.isEmpty() -> "No rows found in 'Itemized Purchases' yet."
+                    added > 0 -> "Imported $added historical receipt${if (added == 1) "" else "s"} from Google Sheet!"
+                    else -> "Already up to date (all ${imported.size} Sheet receipts imported)."
+                }
+            }.onFailure { err ->
+                toastMessage = err.localizedMessage ?: "Could not import history from Sheet."
+            }
+        }
+    }
+
     val activeSpreadsheetId = spreadsheetId.ifBlank { ReceiptScannerAndSheetsService.DEFAULT_SPREADSHEET_ID }
     val brlReceipts = remember(receipts) { receipts.filter { it.currency.equals("BRL", true) } }
     val eurReceipts = remember(receipts) { receipts.filter { it.currency.equals("EUR", true) } }
@@ -205,6 +249,18 @@ fun ReceiptTrackingScreen(
     val filteredReceipts = remember(receipts, selectedCurrencyFilter) {
         if (selectedCurrencyFilter == "ALL") receipts
         else receipts.filter { it.currency.equals(selectedCurrencyFilter, true) }
+    }
+
+    val allPriceHistories = remember(receipts) {
+        PriceHistoryAnalyzer.buildHistories(receipts = receipts)
+    }
+    val filteredPriceHistories = remember(receipts, selectedCurrencyFilter, priceSearchQuery, priceSort) {
+        PriceHistoryAnalyzer.buildHistories(
+            receipts = receipts,
+            currencyFilter = selectedCurrencyFilter,
+            query = priceSearchQuery,
+            sort = priceSort
+        )
     }
 
     val categoryBreakdown = remember(filteredReceipts) {
@@ -337,8 +393,235 @@ fun ReceiptTrackingScreen(
                 }
             }
 
-            // 2. Spending Summary & Category Breakdown Card (mirrors Category & Monthly Summary tab)
-            if (receipts.isNotEmpty()) {
+            // 1b. Section Toggle: Receipts vs Price History
+            item {
+                Surface(
+                    shape = RoundedCornerShape(14.dp),
+                    color = MaterialTheme.colorScheme.surfaceContainer,
+                    modifier = Modifier.fillMaxWidth()
+                ) {
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(4.dp),
+                        horizontalArrangement = Arrangement.spacedBy(4.dp)
+                    ) {
+                        listOf(
+                            0 to "Receipts (${receipts.size})",
+                            1 to "Price History (${allPriceHistories.size})"
+                        ).forEach { (idx, label) ->
+                            val active = selectedSection == idx
+                            Surface(
+                                modifier = Modifier
+                                    .weight(1f)
+                                    .clip(RoundedCornerShape(10.dp))
+                                    .clickable { selectedSection = idx },
+                                shape = RoundedCornerShape(10.dp),
+                                color = if (active) MaterialTheme.colorScheme.surfaceContainerLowest else MaterialTheme.colorScheme.surfaceContainer,
+                                shadowElevation = if (active) 1.dp else 0.dp
+                            ) {
+                                Box(
+                                    modifier = Modifier.padding(vertical = 8.dp),
+                                    contentAlignment = Alignment.Center
+                                ) {
+                                    Text(
+                                        text = label,
+                                        fontSize = 12.sp,
+                                        fontWeight = if (active) FontWeight.Bold else FontWeight.Medium,
+                                        color = if (active) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant
+                                    )
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+
+            if (selectedSection == 0) {
+                // 2. Spending Summary & Category Breakdown Card (mirrors Category & Monthly Summary tab)
+                if (receipts.isNotEmpty()) {
+                    item {
+                        Card(
+                            shape = RoundedCornerShape(16.dp),
+                            colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceContainerLowest),
+                            elevation = CardDefaults.cardElevation(defaultElevation = 1.dp)
+                        ) {
+                            Column(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .padding(14.dp),
+                                verticalArrangement = Arrangement.spacedBy(10.dp)
+                            ) {
+                                Row(
+                                    modifier = Modifier.fillMaxWidth(),
+                                    horizontalArrangement = Arrangement.SpaceBetween,
+                                    verticalAlignment = Alignment.CenterVertically
+                                ) {
+                                    Text(
+                                        text = "Spending Summary",
+                                        style = MaterialTheme.typography.titleSmall,
+                                        fontWeight = FontWeight.Bold,
+                                        color = MaterialTheme.colorScheme.onSurface
+                                    )
+                                    Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                                        listOf("ALL", "BRL", "EUR").forEach { cur ->
+                                            val selected = selectedCurrencyFilter == cur
+                                            Surface(
+                                                modifier = Modifier
+                                                    .clip(CircleShape)
+                                                    .clickable { selectedCurrencyFilter = cur },
+                                                shape = CircleShape,
+                                                color = if (selected) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.surfaceContainer
+                                            ) {
+                                                Text(
+                                                    text = cur,
+                                                    modifier = Modifier.padding(horizontal = 10.dp, vertical = 4.dp),
+                                                    fontSize = 11.sp,
+                                                    fontWeight = FontWeight.SemiBold,
+                                                    color = if (selected) MaterialTheme.colorScheme.onPrimary else MaterialTheme.colorScheme.onSurfaceVariant
+                                                )
+                                            }
+                                        }
+                                    }
+                                }
+
+                                Row(
+                                    modifier = Modifier.fillMaxWidth(),
+                                    horizontalArrangement = Arrangement.spacedBy(8.dp)
+                                ) {
+                                    if (selectedCurrencyFilter == "ALL" || selectedCurrencyFilter == "BRL") {
+                                        Surface(
+                                            modifier = Modifier.weight(1f),
+                                            shape = RoundedCornerShape(12.dp),
+                                            color = MaterialTheme.colorScheme.surfaceContainerLow
+                                        ) {
+                                            Column(modifier = Modifier.padding(10.dp)) {
+                                                Text("BRL Net Paid", fontSize = 10.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                                                Text(
+                                                    text = ReceiptScannerAndSheetsService.formatCurrency(totalBrlNet, "BRL"),
+                                                    fontSize = 16.sp,
+                                                    fontWeight = FontWeight.Bold,
+                                                    color = MaterialTheme.colorScheme.primary
+                                                )
+                                                Text(
+                                                    text = "Saved ${ReceiptScannerAndSheetsService.formatCurrency(totalBrlDisc, "BRL")}",
+                                                    fontSize = 10.sp,
+                                                    color = SecondaryAmber
+                                                )
+                                            }
+                                        }
+                                    }
+                                    if (selectedCurrencyFilter == "ALL" || selectedCurrencyFilter == "EUR") {
+                                        Surface(
+                                            modifier = Modifier.weight(1f),
+                                            shape = RoundedCornerShape(12.dp),
+                                            color = MaterialTheme.colorScheme.surfaceContainerLow
+                                        ) {
+                                            Column(modifier = Modifier.padding(10.dp)) {
+                                                Text("EUR Net Paid", fontSize = 10.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                                                Text(
+                                                    text = ReceiptScannerAndSheetsService.formatCurrency(totalEurNet, "EUR"),
+                                                    fontSize = 16.sp,
+                                                    fontWeight = FontWeight.Bold,
+                                                    color = MaterialTheme.colorScheme.primary
+                                                )
+                                                Text(
+                                                    text = "Saved ${ReceiptScannerAndSheetsService.formatCurrency(totalEurDisc, "EUR")}",
+                                                    fontSize = 10.sp,
+                                                    color = SecondaryAmber
+                                                )
+                                            }
+                                        }
+                                    }
+                                }
+
+                                if (categoryBreakdown.isNotEmpty() && selectedCurrencyFilter != "ALL") {
+                                    HorizontalDivider(color = MaterialTheme.colorScheme.surfaceContainer)
+                                    Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                                        categoryBreakdown.forEach { (cat, total) ->
+                                            val frac = (total / breakdownTotal).toFloat().coerceIn(0f, 1f)
+                                            Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                                                Row(
+                                                    modifier = Modifier.fillMaxWidth(),
+                                                    horizontalArrangement = Arrangement.SpaceBetween
+                                                ) {
+                                                    Text(cat, fontSize = 11.sp, fontWeight = FontWeight.Medium, color = MaterialTheme.colorScheme.onSurface)
+                                                    Text(
+                                                        ReceiptScannerAndSheetsService.formatCurrency(total, selectedCurrencyFilter),
+                                                        fontSize = 11.sp,
+                                                        fontWeight = FontWeight.SemiBold,
+                                                        color = MaterialTheme.colorScheme.primary
+                                                    )
+                                                }
+                                                LinearProgressIndicator(
+                                                    progress = { frac },
+                                                    modifier = Modifier
+                                                        .fillMaxWidth()
+                                                        .height(5.dp)
+                                                        .clip(CircleShape)
+                                                )
+                                            }
+                                        }
+                                    }
+                                }
+                            }
+                        }
+                    }
+                }
+
+                // 3. Receipt History List
+                if (filteredReceipts.isEmpty()) {
+                    item {
+                        Card(
+                            shape = RoundedCornerShape(16.dp),
+                            colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceContainerLowest),
+                            elevation = CardDefaults.cardElevation(defaultElevation = 1.dp)
+                        ) {
+                            Column(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .padding(24.dp),
+                                horizontalAlignment = Alignment.CenterHorizontally,
+                                verticalArrangement = Arrangement.spacedBy(6.dp)
+                            ) {
+                                Icon(
+                                    imageVector = Icons.Default.ReceiptLong,
+                                    contentDescription = null,
+                                    tint = MaterialTheme.colorScheme.outline,
+                                    modifier = Modifier.size(32.dp)
+                                )
+                                Text(
+                                    text = "No Receipts Logged Yet",
+                                    fontWeight = FontWeight.Bold,
+                                    fontSize = 14.sp,
+                                    color = MaterialTheme.colorScheme.onSurface
+                                )
+                                Text(
+                                    text = "Tap Scan Receipt or From Gallery to parse Zona Sul, Continente, Pingo Doce, or any grocery receipt straight into your Grocery Spending Tracker format.",
+                                    fontSize = 12.sp,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                                )
+                            }
+                        }
+                    }
+                } else {
+                    items(filteredReceipts, key = { it.id }) { receipt ->
+                        ReceiptCard(
+                            receipt = receipt,
+                            isSyncing = isSyncingId == receipt.id,
+                            onSyncToSheet = { syncReceipt(receipt) },
+                            onCopyTsv = {
+                                val tsv = ReceiptScannerAndSheetsService.formatReceiptAsTsv(receipt)
+                                val cm = context.getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager
+                                cm.setPrimaryClip(ClipData.newPlainText("Receipt Rows", tsv))
+                                toastMessage = "Copied TSV rows for Receipts Log & Itemized Purchases!"
+                            },
+                            onDelete = { onDeleteReceipt(receipt.id) }
+                        )
+                    }
+                }
+            } else {
+                // PRICE HISTORY VIEW
                 item {
                     Card(
                         shape = RoundedCornerShape(16.dp),
@@ -351,17 +634,30 @@ fun ReceiptTrackingScreen(
                                 .padding(14.dp),
                             verticalArrangement = Arrangement.spacedBy(10.dp)
                         ) {
+                            OutlinedTextField(
+                                value = priceSearchQuery,
+                                onValueChange = { priceSearchQuery = it },
+                                placeholder = { Text("Search item, store, or category...", fontSize = 13.sp) },
+                                leadingIcon = {
+                                    Icon(Icons.Default.Search, contentDescription = null, modifier = Modifier.size(18.dp))
+                                },
+                                trailingIcon = {
+                                    if (priceSearchQuery.isNotEmpty()) {
+                                        IconButton(onClick = { priceSearchQuery = "" }) {
+                                            Icon(Icons.Default.Clear, contentDescription = "Clear search", modifier = Modifier.size(18.dp))
+                                        }
+                                    }
+                                },
+                                singleLine = true,
+                                shape = RoundedCornerShape(12.dp),
+                                modifier = Modifier.fillMaxWidth()
+                            )
+
                             Row(
                                 modifier = Modifier.fillMaxWidth(),
                                 horizontalArrangement = Arrangement.SpaceBetween,
                                 verticalAlignment = Alignment.CenterVertically
                             ) {
-                                Text(
-                                    text = "Spending Summary",
-                                    style = MaterialTheme.typography.titleSmall,
-                                    fontWeight = FontWeight.Bold,
-                                    color = MaterialTheme.colorScheme.onSurface
-                                )
                                 Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                                     listOf("ALL", "BRL", "EUR").forEach { cur ->
                                         val selected = selectedCurrencyFilter == cur
@@ -382,141 +678,93 @@ fun ReceiptTrackingScreen(
                                         }
                                     }
                                 }
+
+                                OutlinedButton(
+                                    onClick = { importHistoryFromSheet() },
+                                    enabled = !isImportingHistory,
+                                    shape = RoundedCornerShape(10.dp),
+                                    contentPadding = PaddingValues(horizontal = 10.dp, vertical = 5.dp)
+                                ) {
+                                    if (isImportingHistory) {
+                                        CircularProgressIndicator(modifier = Modifier.size(13.dp), strokeWidth = 2.dp)
+                                    } else {
+                                        Icon(Icons.Default.Refresh, contentDescription = null, modifier = Modifier.size(14.dp))
+                                    }
+                                    Spacer(modifier = Modifier.width(5.dp))
+                                    Text(if (isImportingHistory) "Importing..." else "Import Sheet", fontSize = 11.sp)
+                                }
                             }
 
                             Row(
-                                modifier = Modifier.fillMaxWidth(),
-                                horizontalArrangement = Arrangement.spacedBy(8.dp)
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .horizontalScroll(rememberScrollState()),
+                                horizontalArrangement = Arrangement.spacedBy(6.dp)
                             ) {
-                                if (selectedCurrencyFilter == "ALL" || selectedCurrencyFilter == "BRL") {
+                                listOf(
+                                    PriceHistorySort.RECENT to "Recent",
+                                    PriceHistorySort.PRICE_CHANGE to "Price Δ",
+                                    PriceHistorySort.MOST_BOUGHT to "Most Bought",
+                                    PriceHistorySort.ALPHABETICAL to "A–Z"
+                                ).forEach { (sortOption, label) ->
+                                    val selected = priceSort == sortOption
                                     Surface(
-                                        modifier = Modifier.weight(1f),
-                                        shape = RoundedCornerShape(12.dp),
-                                        color = MaterialTheme.colorScheme.surfaceContainerLow
+                                        modifier = Modifier
+                                            .clip(CircleShape)
+                                            .clickable { priceSort = sortOption },
+                                        shape = CircleShape,
+                                        color = if (selected) PrimaryFixedMint else MaterialTheme.colorScheme.surfaceContainerLow
                                     ) {
-                                        Column(modifier = Modifier.padding(10.dp)) {
-                                            Text("BRL Net Paid", fontSize = 10.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                                            Text(
-                                                text = ReceiptScannerAndSheetsService.formatCurrency(totalBrlNet, "BRL"),
-                                                fontSize = 16.sp,
-                                                fontWeight = FontWeight.Bold,
-                                                color = MaterialTheme.colorScheme.primary
-                                            )
-                                            Text(
-                                                text = "Saved ${ReceiptScannerAndSheetsService.formatCurrency(totalBrlDisc, "BRL")}",
-                                                fontSize = 10.sp,
-                                                color = SecondaryAmber
-                                            )
-                                        }
-                                    }
-                                }
-                                if (selectedCurrencyFilter == "ALL" || selectedCurrencyFilter == "EUR") {
-                                    Surface(
-                                        modifier = Modifier.weight(1f),
-                                        shape = RoundedCornerShape(12.dp),
-                                        color = MaterialTheme.colorScheme.surfaceContainerLow
-                                    ) {
-                                        Column(modifier = Modifier.padding(10.dp)) {
-                                            Text("EUR Net Paid", fontSize = 10.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                                            Text(
-                                                text = ReceiptScannerAndSheetsService.formatCurrency(totalEurNet, "EUR"),
-                                                fontSize = 16.sp,
-                                                fontWeight = FontWeight.Bold,
-                                                color = MaterialTheme.colorScheme.primary
-                                            )
-                                            Text(
-                                                text = "Saved ${ReceiptScannerAndSheetsService.formatCurrency(totalEurDisc, "EUR")}",
-                                                fontSize = 10.sp,
-                                                color = SecondaryAmber
-                                            )
-                                        }
-                                    }
-                                }
-                            }
-
-                            if (categoryBreakdown.isNotEmpty() && selectedCurrencyFilter != "ALL") {
-                                HorizontalDivider(color = MaterialTheme.colorScheme.surfaceContainer)
-                                Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                                    categoryBreakdown.forEach { (cat, total) ->
-                                        val frac = (total / breakdownTotal).toFloat().coerceIn(0f, 1f)
-                                        Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
-                                            Row(
-                                                modifier = Modifier.fillMaxWidth(),
-                                                horizontalArrangement = Arrangement.SpaceBetween
-                                            ) {
-                                                Text(cat, fontSize = 11.sp, fontWeight = FontWeight.Medium, color = MaterialTheme.colorScheme.onSurface)
-                                                Text(
-                                                    ReceiptScannerAndSheetsService.formatCurrency(total, selectedCurrencyFilter),
-                                                    fontSize = 11.sp,
-                                                    fontWeight = FontWeight.SemiBold,
-                                                    color = MaterialTheme.colorScheme.primary
-                                                )
-                                            }
-                                            LinearProgressIndicator(
-                                                progress = { frac },
-                                                modifier = Modifier
-                                                    .fillMaxWidth()
-                                                    .height(5.dp)
-                                                    .clip(CircleShape)
-                                            )
-                                        }
+                                        Text(
+                                            text = label,
+                                            modifier = Modifier.padding(horizontal = 10.dp, vertical = 5.dp),
+                                            fontSize = 11.sp,
+                                            fontWeight = if (selected) FontWeight.Bold else FontWeight.Medium,
+                                            color = if (selected) OnPrimaryFixedDark else MaterialTheme.colorScheme.onSurfaceVariant
+                                        )
                                     }
                                 }
                             }
                         }
                     }
                 }
-            }
 
-            // 3. Receipt History List
-            if (filteredReceipts.isEmpty()) {
-                item {
-                    Card(
-                        shape = RoundedCornerShape(16.dp),
-                        colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceContainerLowest),
-                        elevation = CardDefaults.cardElevation(defaultElevation = 1.dp)
-                    ) {
-                        Column(
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .padding(24.dp),
-                            horizontalAlignment = Alignment.CenterHorizontally,
-                            verticalArrangement = Arrangement.spacedBy(6.dp)
+                if (filteredPriceHistories.isEmpty()) {
+                    item {
+                        Card(
+                            shape = RoundedCornerShape(16.dp),
+                            colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceContainerLowest),
+                            elevation = CardDefaults.cardElevation(defaultElevation = 1.dp)
                         ) {
-                            Icon(
-                                imageVector = Icons.Default.ReceiptLong,
-                                contentDescription = null,
-                                tint = MaterialTheme.colorScheme.outline,
-                                modifier = Modifier.size(32.dp)
-                            )
-                            Text(
-                                text = "No Receipts Logged Yet",
-                                fontWeight = FontWeight.Bold,
-                                fontSize = 14.sp,
-                                color = MaterialTheme.colorScheme.onSurface
-                            )
-                            Text(
-                                text = "Tap Scan Receipt or From Gallery to parse Zona Sul, Continente, Pingo Doce, or any grocery receipt straight into your Grocery Spending Tracker format.",
-                                fontSize = 12.sp,
-                                color = MaterialTheme.colorScheme.onSurfaceVariant
-                            )
+                            Column(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .padding(24.dp),
+                                horizontalAlignment = Alignment.CenterHorizontally,
+                                verticalArrangement = Arrangement.spacedBy(6.dp)
+                            ) {
+                                Text(
+                                    text = if (allPriceHistories.isEmpty()) "No Price History Yet" else "No Matching Items",
+                                    fontWeight = FontWeight.Bold,
+                                    fontSize = 14.sp,
+                                    color = MaterialTheme.colorScheme.onSurface
+                                )
+                                Text(
+                                    text = if (allPriceHistories.isEmpty()) {
+                                        "Scan a receipt or tap 'Import Sheet' to pull your past Itemized Purchases from Google Sheets."
+                                    } else {
+                                        "Try clearing your search or switching the currency filter."
+                                    },
+                                    fontSize = 12.sp,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                                )
+                            }
                         }
                     }
-                }
-            } else {
-                items(filteredReceipts, key = { it.id }) { receipt ->
-                    ReceiptCard(
-                        receipt = receipt,
-                        isSyncing = isSyncingId == receipt.id,
-                        onSyncToSheet = { syncReceipt(receipt) },
-                        onCopyTsv = {
-                            val tsv = ReceiptScannerAndSheetsService.formatReceiptAsTsv(receipt)
-                            val cm = context.getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager
-                            cm.setPrimaryClip(ClipData.newPlainText("Receipt Rows", tsv))
-                            toastMessage = "Copied TSV rows for Receipts Log & Itemized Purchases!"
-                        },
-                        onDelete = { onDeleteReceipt(receipt.id) }
-                    )
+                } else {
+                    items(filteredPriceHistories, key = { it.key }) { history ->
+                        PriceHistoryCard(history = history)
+                    }
                 }
             }
         }
@@ -1025,6 +1273,318 @@ private fun SheetSyncSetupDialog(
             }
         }
     )
+}
+
+@Composable
+private fun PriceHistoryCard(history: ItemPriceHistory) {
+    var expanded by remember(history.key) { mutableStateOf(false) }
+
+    Card(
+        modifier = Modifier
+            .fillMaxWidth()
+            .clickable { expanded = !expanded },
+        shape = RoundedCornerShape(14.dp),
+        colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceContainerLowest),
+        elevation = CardDefaults.cardElevation(defaultElevation = 1.dp)
+    ) {
+        Column(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(14.dp),
+            verticalArrangement = Arrangement.spacedBy(8.dp)
+        ) {
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Column(modifier = Modifier.weight(1f).padding(end = 8.dp)) {
+                    Text(
+                        text = history.displayName,
+                        style = MaterialTheme.typography.titleSmall,
+                        fontWeight = FontWeight.Bold,
+                        color = MaterialTheme.colorScheme.onSurface,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis
+                    )
+                    Text(
+                        text = "${history.category} • ${history.purchaseCount} ${if (history.purchaseCount == 1) "entry" else "entries"} • /${history.primaryUnit}",
+                        fontSize = 11.sp,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis
+                    )
+                }
+
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(6.dp)
+                ) {
+                    Column(horizontalAlignment = Alignment.End) {
+                        Text(
+                            text = "${ReceiptScannerAndSheetsService.formatCurrency(history.latestPrice, history.currency)}/${history.primaryUnit}",
+                            fontSize = 13.sp,
+                            fontWeight = FontWeight.Bold,
+                            color = MaterialTheme.colorScheme.primary
+                        )
+                        history.percentChange?.let { pct ->
+                            val isUp = pct > 0.05
+                            val isDown = pct < -0.05
+                            val badgeBg = when {
+                                isUp -> MaterialTheme.colorScheme.errorContainer
+                                isDown -> PrimaryFixedMint.copy(alpha = 0.55f)
+                                else -> MaterialTheme.colorScheme.surfaceContainer
+                            }
+                            val badgeFg = when {
+                                isUp -> MaterialTheme.colorScheme.onErrorContainer
+                                isDown -> OnPrimaryFixedDark
+                                else -> MaterialTheme.colorScheme.onSurfaceVariant
+                            }
+                            val arrow = when {
+                                isUp -> "↑"
+                                isDown -> "↓"
+                                else -> "→"
+                            }
+                            Surface(shape = RoundedCornerShape(6.dp), color = badgeBg) {
+                                Text(
+                                    text = String.format(Locale.US, "%s %.1f%%", arrow, kotlin.math.abs(pct)),
+                                    modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp),
+                                    fontSize = 10.sp,
+                                    fontWeight = FontWeight.Bold,
+                                    color = badgeFg
+                                )
+                            }
+                        }
+                    }
+                    Icon(
+                        imageVector = if (expanded) Icons.Default.ExpandLess else Icons.Default.ExpandMore,
+                        contentDescription = null,
+                        tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                        modifier = Modifier.size(20.dp)
+                    )
+                }
+            }
+
+            // Compact Low / Avg / High + Best Store strip
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Text(
+                    text = "Low ${ReceiptScannerAndSheetsService.formatCurrency(history.minPrice, history.currency)} • Avg ${ReceiptScannerAndSheetsService.formatCurrency(history.avgPrice, history.currency)} • High ${ReceiptScannerAndSheetsService.formatCurrency(history.maxPrice, history.currency)}",
+                    fontSize = 10.sp,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                    modifier = Modifier.weight(1f)
+                )
+                history.cheapestStore?.let { best ->
+                    Spacer(modifier = Modifier.width(6.dp))
+                    Surface(
+                        shape = RoundedCornerShape(6.dp),
+                        color = PrimaryFixedMint.copy(alpha = 0.4f)
+                    ) {
+                        Text(
+                            text = "Best: $best",
+                            modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp),
+                            fontSize = 10.sp,
+                            fontWeight = FontWeight.SemiBold,
+                            color = OnPrimaryFixedDark,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis
+                        )
+                    }
+                }
+            }
+
+            AnimatedVisibility(visible = expanded) {
+                Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                    HorizontalDivider(color = MaterialTheme.colorScheme.surfaceContainer)
+
+                    // Visual trend sparkline when there are 2+ data points
+                    if (history.entries.size >= 2) {
+                        val chronological = remember(history.entries) { history.entries.reversed() }
+                        Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                            Row(
+                                modifier = Modifier.fillMaxWidth(),
+                                horizontalArrangement = Arrangement.SpaceBetween
+                            ) {
+                                Text(
+                                    text = "Price Trend (${chronological.first().dateIso} → ${chronological.last().dateIso})",
+                                    fontSize = 10.sp,
+                                    fontWeight = FontWeight.SemiBold,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                                )
+                                Text(
+                                    text = "${history.entries.size} points",
+                                    fontSize = 10.sp,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                                )
+                            }
+                            PriceSparkline(
+                                prices = chronological.map { it.unitPrice },
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .height(64.dp)
+                            )
+                        }
+                    }
+
+                    // Per-store comparison when bought at 2+ stores
+                    if (history.storeBreakdown.size >= 2) {
+                        Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                            Text(
+                                text = "Store Comparison (avg unit price)",
+                                fontSize = 11.sp,
+                                fontWeight = FontWeight.Bold,
+                                color = MaterialTheme.colorScheme.onSurface
+                            )
+                            history.storeBreakdown.forEachIndexed { idx, stats ->
+                                Row(
+                                    modifier = Modifier.fillMaxWidth(),
+                                    horizontalArrangement = Arrangement.SpaceBetween,
+                                    verticalAlignment = Alignment.CenterVertically
+                                ) {
+                                    Text(
+                                        text = "${if (idx == 0) "★ " else ""}${stats.store} (${stats.purchaseCount}×)",
+                                        fontSize = 11.sp,
+                                        fontWeight = if (idx == 0) FontWeight.Bold else FontWeight.Normal,
+                                        color = if (idx == 0) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurface,
+                                        maxLines = 1,
+                                        overflow = TextOverflow.Ellipsis,
+                                        modifier = Modifier.weight(1f)
+                                    )
+                                    Text(
+                                        text = "Avg ${ReceiptScannerAndSheetsService.formatCurrency(stats.avgPrice, history.currency)} • Last ${ReceiptScannerAndSheetsService.formatCurrency(stats.latestPrice, history.currency)}",
+                                        fontSize = 11.sp,
+                                        fontWeight = if (idx == 0) FontWeight.SemiBold else FontWeight.Normal,
+                                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                                    )
+                                }
+                            }
+                        }
+                    }
+
+                    // Full chronological purchase log (newest first)
+                    Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                        Text(
+                            text = "Purchase History",
+                            fontSize = 11.sp,
+                            fontWeight = FontWeight.Bold,
+                            color = MaterialTheme.colorScheme.onSurface
+                        )
+                        history.entries.forEach { pt ->
+                            Row(
+                                modifier = Modifier.fillMaxWidth(),
+                                horizontalArrangement = Arrangement.SpaceBetween,
+                                verticalAlignment = Alignment.CenterVertically
+                            ) {
+                                Column(modifier = Modifier.weight(1f).padding(end = 8.dp)) {
+                                    Text(
+                                        text = "${pt.dateIso} • ${pt.store}",
+                                        fontSize = 11.sp,
+                                        fontWeight = FontWeight.SemiBold,
+                                        color = MaterialTheme.colorScheme.onSurface,
+                                        maxLines = 1,
+                                        overflow = TextOverflow.Ellipsis
+                                    )
+                                    Text(
+                                        text = "${pt.quantity} ${pt.unit} • Paid ${ReceiptScannerAndSheetsService.formatCurrency(pt.netTotal, pt.currency)}" +
+                                            if (pt.discount > 0.0) " (saved ${ReceiptScannerAndSheetsService.formatCurrency(pt.discount, pt.currency)})" else "",
+                                        fontSize = 10.sp,
+                                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                        maxLines = 1,
+                                        overflow = TextOverflow.Ellipsis
+                                    )
+                                }
+                                Text(
+                                    text = "${ReceiptScannerAndSheetsService.formatCurrency(pt.unitPrice, pt.currency)}/${pt.unit}",
+                                    fontSize = 12.sp,
+                                    fontWeight = FontWeight.Bold,
+                                    color = MaterialTheme.colorScheme.primary
+                                )
+                            }
+                        }
+                    }
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun PriceSparkline(
+    prices: List<Double>,
+    modifier: Modifier = Modifier
+) {
+    val lineColor = MaterialTheme.colorScheme.primary
+    val dotColor = MaterialTheme.colorScheme.primary
+    val gridColor = MaterialTheme.colorScheme.surfaceContainerHigh
+    val bgColor = MaterialTheme.colorScheme.surfaceContainerLow
+
+    Surface(
+        modifier = modifier,
+        shape = RoundedCornerShape(10.dp),
+        color = bgColor
+    ) {
+        Canvas(
+            modifier = Modifier
+                .fillMaxSize()
+                .padding(horizontal = 12.dp, vertical = 10.dp)
+        ) {
+            if (prices.size < 2) return@Canvas
+            val minVal = prices.min()
+            val maxVal = prices.max()
+            val span = (maxVal - minVal).takeIf { it > 0.0001 } ?: 1.0
+
+            // Subtle horizontal guide lines
+            drawLine(
+                color = gridColor,
+                start = Offset(0f, 0f),
+                end = Offset(size.width, 0f),
+                strokeWidth = 1.dp.toPx()
+            )
+            drawLine(
+                color = gridColor,
+                start = Offset(0f, size.height),
+                end = Offset(size.width, size.height),
+                strokeWidth = 1.dp.toPx()
+            )
+
+            val stepX = size.width / (prices.size - 1).coerceAtLeast(1)
+            val points = prices.mapIndexed { idx, price ->
+                val x = idx * stepX
+                val normY = if (maxVal - minVal <= 0.0001) 0.5f else ((price - minVal) / span).toFloat()
+                val y = size.height * (1f - normY)
+                Offset(x, y)
+            }
+
+            val path = Path().apply {
+                points.forEachIndexed { idx, pt ->
+                    if (idx == 0) moveTo(pt.x, pt.y) else lineTo(pt.x, pt.y)
+                }
+            }
+
+            drawPath(
+                path = path,
+                color = lineColor,
+                style = Stroke(
+                    width = 2.5.dp.toPx(),
+                    cap = StrokeCap.Round,
+                    join = StrokeJoin.Round
+                )
+            )
+
+            points.forEach { pt ->
+                drawCircle(
+                    color = dotColor,
+                    radius = 3.5.dp.toPx(),
+                    center = pt
+                )
+            }
+        }
+    }
 }
 
 @Suppress("DEPRECATION")

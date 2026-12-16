@@ -167,6 +167,37 @@ class NutriTrackRepository(private val appContext: Context? = null) {
         persistToLocalDisk()
     }
 
+    /**
+     * Merges historical receipts imported from Google Sheets without duplicating existing receipts.
+     * Returns the count of newly added receipts.
+     */
+    fun mergeImportedReceipts(imported: List<GroceryReceipt>): Int {
+        if (imported.isEmpty()) return 0
+        var addedCount = 0
+        _receipts.update { existing ->
+            fun signature(r: GroceryReceipt): String {
+                val normStore = PriceHistoryAnalyzer.normalizeKey(r.shortStore.ifBlank { r.store })
+                val cents = kotlin.math.round(r.netPaid * 100.0).toLong()
+                return "${r.dateIso.trim()}|$normStore|${r.currency.uppercase()}|$cents|${r.items.size}"
+            }
+            val existingSigs = existing.map { signature(it) }.toMutableSet()
+            val toAdd = mutableListOf<GroceryReceipt>()
+            imported.forEach { rcpt ->
+                val sig = signature(rcpt)
+                if (existingSigs.add(sig)) {
+                    toAdd.add(rcpt)
+                }
+            }
+            addedCount = toAdd.size
+            if (toAdd.isEmpty()) existing
+            else (existing + toAdd).sortedByDescending { it.dateIso }
+        }
+        if (addedCount > 0) {
+            persistToLocalDisk()
+        }
+        return addedCount
+    }
+
     fun isFavoriteFood(foodId: String): Boolean =
         _favoriteFoods.value.any { it.id == foodId }
 

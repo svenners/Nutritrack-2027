@@ -910,6 +910,7 @@ fun MainScreen(
                                                         onAddReceipt = { receipt -> repo.addReceipt(receipt) },
                                                         onMarkReceiptSynced = { id -> repo.markReceiptSynced(id) },
                                                         onDeleteReceipt = { id -> repo.deleteReceipt(id) },
+                                                        onMergeImportedReceipts = { imported -> repo.mergeImportedReceipts(imported) },
                                                         onUpdateSheetConfig = { newSheetId, newWebhook ->
                                                             repo.updateSyncSettings {
                                                                 it.copy(
