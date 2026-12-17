@@ -508,7 +508,8 @@ data class SyncSettings(
     val streakFreezesRemaining: Int = 2,
     val overviewCards: OverviewCardsConfig = OverviewCardsConfig(),
     val receiptSpreadsheetId: String = "1EeCXvFh7q-bvi3csbC6hz7K8Srzb45CbEfc4zU7BFxI",
-    val receiptSheetsWebhookUrl: String = ""
+    val receiptSheetsWebhookUrl: String = "",
+    val receiptDriveFolderId: String = "1iQ0v7wpZUk0BHpo9VE-j-MIvbrsNIvdz"
 )
 
 @Serializable
@@ -687,7 +688,9 @@ data class GroceryReceipt(
     val paymentMethod: String = "Card",
     val notes: String = "",
     val items: List<ReceiptLineItem> = emptyList(),
-    val syncedToSheet: Boolean = false
+    val syncedToSheet: Boolean = false,
+    val localImagePath: String = "",
+    val driveFileUrl: String = ""
 )
 
 @Serializable

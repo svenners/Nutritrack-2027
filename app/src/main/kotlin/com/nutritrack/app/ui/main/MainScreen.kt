@@ -907,15 +907,17 @@ fun MainScreen(
                                                         receipts = receipts,
                                                         spreadsheetId = syncSettings.receiptSpreadsheetId,
                                                         webhookUrl = syncSettings.receiptSheetsWebhookUrl,
+                                                        driveFolderId = syncSettings.receiptDriveFolderId,
                                                         onAddReceipt = { receipt -> repo.addReceipt(receipt) },
-                                                        onMarkReceiptSynced = { id -> repo.markReceiptSynced(id) },
+                                                        onMarkReceiptSynced = { id, driveUrl -> repo.markReceiptSynced(id, driveUrl) },
                                                         onDeleteReceipt = { id -> repo.deleteReceipt(id) },
                                                         onMergeImportedReceipts = { imported -> repo.mergeImportedReceipts(imported) },
-                                                        onUpdateSheetConfig = { newSheetId, newWebhook ->
+                                                        onUpdateSheetConfig = { newSheetId, newWebhook, newDriveFolderId ->
                                                             repo.updateSyncSettings {
                                                                 it.copy(
                                                                     receiptSpreadsheetId = newSheetId,
-                                                                    receiptSheetsWebhookUrl = newWebhook
+                                                                    receiptSheetsWebhookUrl = newWebhook,
+                                                                    receiptDriveFolderId = newDriveFolderId
                                                                 )
                                                             }
                                                         }

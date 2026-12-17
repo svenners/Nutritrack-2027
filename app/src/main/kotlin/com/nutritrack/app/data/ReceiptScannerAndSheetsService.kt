@@ -1,5 +1,6 @@
 package com.nutritrack.app.data
 
+import android.content.Context
 import android.graphics.Bitmap
 import android.util.Base64
 import kotlinx.coroutines.Dispatchers
@@ -7,6 +8,7 @@ import kotlinx.coroutines.withContext
 import org.json.JSONArray
 import org.json.JSONObject
 import java.io.ByteArrayOutputStream
+import java.io.File
 import java.net.HttpURLConnection
 import java.net.URL
 import java.time.LocalDate
@@ -14,18 +16,25 @@ import java.util.Locale
 import kotlin.math.max
 import kotlin.math.roundToInt
 
+data class SheetSyncResult(
+    val message: String,
+    val driveFileUrl: String = ""
+)
+
 /**
  * AI Receipt Scanner & Google Sheets Sync service tailored to the user's
  * "Grocery Spending Tracker" spreadsheet schema:
  *   - Sheet 1: "Receipts Log" (Date, Store, Location, Currency, Gross Subtotal, Discounts, Net Paid, Payment Method, Notes)
  *   - Sheet 2: "Itemized Purchases" (Date, Store, Receipt Description, Item Name, Category, Qty / Weight, Unit, Unit Price, Gross Total, Discount, Net Total, Currency)
  *   - Sheet 3: "Category & Monthly Summary" (auto-calculated via SUMIFS / COUNTIFS)
+ * Plus automatic receipt photo archiving into the user's Google Drive "Groceries" folder.
  */
 object ReceiptScannerAndSheetsService {
 
     private const val MODEL_ID = "gemini-3.8-flash"
 
     const val DEFAULT_SPREADSHEET_ID = "1EeCXvFh7q-bvi3csbC6hz7K8Srzb45CbEfc4zU7BFxI"
+    const val DEFAULT_DRIVE_FOLDER_ID = "1iQ0v7wpZUk0BHpo9VE-j-MIvbrsNIvdz"
 
     val RECEIPT_CATEGORIES = listOf(
         "Meat & Poultry",
@@ -96,7 +105,17 @@ object ReceiptScannerAndSheetsService {
             if (data.itemRows) {
               data.itemRows.forEach(function(r) { itemsSheet.appendRow(r); });
             }
-            return ContentService.createTextOutput(JSON.stringify({ status: "ok", rowsAdded: (data.itemRows || []).length }))
+            var driveFileUrl = "";
+            if (data.receiptImageBase64) {
+              var folderId = data.driveFolderId || "$DEFAULT_DRIVE_FOLDER_ID";
+              var folder = DriveApp.getFolderById(folderId);
+              var bytes = Utilities.base64Decode(data.receiptImageBase64);
+              var fileName = data.receiptImageFileName || ("receipt_" + new Date().getTime() + ".jpg");
+              var blob = Utilities.newBlob(bytes, "image/jpeg", fileName);
+              var file = folder.createFile(blob);
+              driveFileUrl = file.getUrl();
+            }
+            return ContentService.createTextOutput(JSON.stringify({ status: "ok", rowsAdded: (data.itemRows || []).length, driveFileUrl: driveFileUrl }))
               .setMimeType(ContentService.MimeType.JSON);
           } catch (err) {
             return ContentService.createTextOutput(JSON.stringify({ status: "error", message: String(err) }))
@@ -104,6 +123,37 @@ object ReceiptScannerAndSheetsService {
           }
         }
     """.trimIndent()
+
+    /**
+     * Persists a compressed JPEG copy of the accepted receipt photo locally so it can be uploaded
+     * to the Google Drive Groceries folder immediately or during a later re-sync.
+     */
+    fun saveReceiptBitmapLocally(context: Context, receiptId: String, bitmap: Bitmap): String {
+        return try {
+            val dir = File(context.filesDir, "receipt_images").apply { mkdirs() }
+            val outFile = File(dir, "$receiptId.jpg")
+            val scaled = downscaleBitmap(bitmap, maxDim = 1800)
+            outFile.outputStream().use { os ->
+                scaled.compress(Bitmap.CompressFormat.JPEG, 85, os)
+            }
+            outFile.absolutePath
+        } catch (_: Exception) {
+            ""
+        }
+    }
+
+    fun buildReceiptImageFileName(receipt: GroceryReceipt): String {
+        val safeDate = receipt.dateIso.trim().replace(Regex("[^0-9-]"), "").ifBlank { LocalDate.now().toString() }
+        val safeStore = receipt.shortStore.ifBlank { receipt.store }
+            .trim()
+            .replace(Regex("[^A-Za-z0-9\\s-]"), "")
+            .replace(Regex("\\s+"), "_")
+            .take(32)
+            .ifBlank { "Receipt" }
+        val cur = receipt.currency.trim().uppercase(Locale.US).ifBlank { "BRL" }
+        val amount = String.format(Locale.US, "%.2f", receipt.netPaid)
+        return "${safeDate}_${safeStore}_${cur}_${amount}.jpg"
+    }
 
     /**
      * Scans a grocery receipt photo (Brazilian NFC-e / Cupom Fiscal, Portuguese Continente / Pingo Doce,
@@ -549,13 +599,15 @@ object ReceiptScannerAndSheetsService {
 
     /**
      * Appends the receipt summary row to 'Receipts Log' and all line items to 'Itemized Purchases'
-     * via the user's Google Apps Script Web App URL.
+     * via the user's Google Apps Script Web App URL, and optionally archives the receipt photo
+     * into the user's Google Drive 'Groceries' folder.
      */
     suspend fun appendReceiptToGoogleSheet(
         webhookUrl: String,
         spreadsheetId: String,
-        receipt: GroceryReceipt
-    ): Result<String> = withContext(Dispatchers.IO) {
+        receipt: GroceryReceipt,
+        driveFolderId: String = DEFAULT_DRIVE_FOLDER_ID
+    ): Result<SheetSyncResult> = withContext(Dispatchers.IO) {
         val cleanUrl = normalizeAppsScriptUrl(webhookUrl)
         if (cleanUrl.isBlank()) {
             return@withContext Result.failure(IllegalStateException("Google Sheets Web App URL is not configured."))
@@ -604,10 +656,24 @@ object ReceiptScannerAndSheetsService {
                 }
             }
 
+            val imageBase64 = receipt.localImagePath.takeIf { it.isNotBlank() }?.let { path ->
+                runCatching {
+                    val file = File(path)
+                    if (file.exists() && file.length() in 1L..8_000_000L) {
+                        Base64.encodeToString(file.readBytes(), Base64.NO_WRAP)
+                    } else null
+                }.getOrNull()
+            }
+
             val payloadBytes = JSONObject().apply {
                 put("spreadsheetId", spreadsheetId.trim().ifBlank { DEFAULT_SPREADSHEET_ID })
                 put("receiptRow", receiptRow)
                 put("itemRows", itemRows)
+                if (!imageBase64.isNullOrBlank()) {
+                    put("driveFolderId", driveFolderId.trim().ifBlank { DEFAULT_DRIVE_FOLDER_ID })
+                    put("receiptImageFileName", buildReceiptImageFileName(receipt))
+                    put("receiptImageBase64", imageBase64)
+                }
             }.toString().toByteArray(Charsets.UTF_8)
 
             // Execute POST to Apps Script with smart redirect handling:
@@ -625,7 +691,7 @@ object ReceiptScannerAndSheetsService {
                     doOutput = usePost
                     instanceFollowRedirects = false
                     connectTimeout = 15_000
-                    readTimeout = 25_000
+                    readTimeout = 35_000
                     setRequestProperty("Accept", "application/json")
                     setRequestProperty("User-Agent", "NutriTrack/3.0")
                     if (usePost) {
@@ -684,10 +750,18 @@ object ReceiptScannerAndSheetsService {
                                 RuntimeException("Apps Script error: ${json?.optString("message").orEmpty().ifBlank { "Unknown script error" }}")
                             )
                         } else {
-                            Result.success("Synced 1 receipt & ${receipt.items.size} items to Grocery Spending Tracker!")
+                            val driveUrl = json?.optString("driveFileUrl", "").orEmpty().trim()
+                            val msg = if (driveUrl.isNotBlank()) {
+                                "Synced ${receipt.items.size} items & saved receipt photo to Groceries folder!"
+                            } else {
+                                "Synced 1 receipt & ${receipt.items.size} items to Grocery Spending Tracker!"
+                            }
+                            Result.success(SheetSyncResult(message = msg, driveFileUrl = driveUrl))
                         }
                     } else {
-                        Result.success("Synced 1 receipt & ${receipt.items.size} items to Grocery Spending Tracker!")
+                        Result.success(
+                            SheetSyncResult(message = "Synced 1 receipt & ${receipt.items.size} items to Grocery Spending Tracker!")
+                        )
                     }
                 }
                 code == 401 || code == 403 -> {

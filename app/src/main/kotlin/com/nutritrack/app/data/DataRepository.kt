@@ -155,9 +155,16 @@ class NutriTrackRepository(private val appContext: Context? = null) {
         persistToLocalDisk()
     }
 
-    fun markReceiptSynced(receiptId: String) {
+    fun markReceiptSynced(receiptId: String, driveFileUrl: String = "") {
         _receipts.update { list ->
-            list.map { if (it.id == receiptId) it.copy(syncedToSheet = true) else it }
+            list.map {
+                if (it.id == receiptId) {
+                    it.copy(
+                        syncedToSheet = true,
+                        driveFileUrl = driveFileUrl.ifBlank { it.driveFileUrl }
+                    )
+                } else it
+            }
         }
         persistToLocalDisk()
     }

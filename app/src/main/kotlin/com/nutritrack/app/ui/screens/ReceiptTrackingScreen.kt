@@ -106,11 +106,12 @@ fun ReceiptTrackingScreen(
     receipts: List<GroceryReceipt>,
     spreadsheetId: String,
     webhookUrl: String,
+    driveFolderId: String = ReceiptScannerAndSheetsService.DEFAULT_DRIVE_FOLDER_ID,
     onAddReceipt: (GroceryReceipt) -> Unit,
-    onMarkReceiptSynced: (String) -> Unit,
+    onMarkReceiptSynced: (String, String) -> Unit,
     onDeleteReceipt: (String) -> Unit,
     onMergeImportedReceipts: (List<GroceryReceipt>) -> Int = { 0 },
-    onUpdateSheetConfig: (spreadsheetId: String, webhookUrl: String) -> Unit
+    onUpdateSheetConfig: (spreadsheetId: String, webhookUrl: String, driveFolderId: String) -> Unit
 ) {
     val context = LocalContext.current
     val coroutineScope = rememberCoroutineScope()
@@ -119,6 +120,7 @@ fun ReceiptTrackingScreen(
     var isSyncingId by remember { mutableStateOf<String?>(null) }
     var isImportingHistory by remember { mutableStateOf(false) }
     var draftReceipt by remember { mutableStateOf<GroceryReceipt?>(null) }
+    var draftReceiptBitmap by remember { mutableStateOf<Bitmap?>(null) }
     var showSheetSetupDialog by remember { mutableStateOf(false) }
     var selectedSection by remember { mutableStateOf(0) } // 0 = Receipts, 1 = Price History
     var selectedCurrencyFilter by remember { mutableStateOf("ALL") }
@@ -147,6 +149,7 @@ fun ReceiptTrackingScreen(
                 val parsed = ReceiptScannerAndSheetsService.scanReceiptWithGemini(bitmap)
                 if (parsed != null) {
                     draftReceipt = parsed
+                    draftReceiptBitmap = bitmap
                     toastMessage = "Parsed ${parsed.items.size} items from ${parsed.store}!"
                 } else {
                     toastMessage = "Could not read receipt. Try a clearer, well-lit photo."
@@ -189,6 +192,8 @@ fun ReceiptTrackingScreen(
         }
     }
 
+    val activeDriveFolderId = driveFolderId.ifBlank { ReceiptScannerAndSheetsService.DEFAULT_DRIVE_FOLDER_ID }
+
     fun syncReceipt(receipt: GroceryReceipt) {
         if (webhookUrl.isBlank()) {
             showSheetSetupDialog = true
@@ -200,12 +205,13 @@ fun ReceiptTrackingScreen(
             val result = ReceiptScannerAndSheetsService.appendReceiptToGoogleSheet(
                 webhookUrl = webhookUrl,
                 spreadsheetId = spreadsheetId,
-                receipt = receipt
+                receipt = receipt,
+                driveFolderId = activeDriveFolderId
             )
             isSyncingId = null
-            result.onSuccess { msg ->
-                onMarkReceiptSynced(receipt.id)
-                toastMessage = msg
+            result.onSuccess { syncRes ->
+                onMarkReceiptSynced(receipt.id, syncRes.driveFileUrl)
+                toastMessage = syncRes.message
             }.onFailure { err ->
                 toastMessage = "Sync failed: ${err.localizedMessage ?: "check Web App URL"}"
             }
@@ -819,10 +825,21 @@ fun ReceiptTrackingScreen(
         ReviewReceiptDialog(
             initialReceipt = parsed,
             hasWebhook = webhookUrl.isNotBlank(),
-            onDismiss = { draftReceipt = null },
-            onSave = { finalReceipt, syncNow ->
+            onDismiss = {
+                draftReceipt = null
+                draftReceiptBitmap = null
+            },
+            onSave = { acceptedReceipt, syncNow ->
+                val bmp = draftReceiptBitmap
+                val savedPath = if (bmp != null) {
+                    ReceiptScannerAndSheetsService.saveReceiptBitmapLocally(context, acceptedReceipt.id, bmp)
+                } else {
+                    acceptedReceipt.localImagePath
+                }
+                val finalReceipt = acceptedReceipt.copy(localImagePath = savedPath)
                 onAddReceipt(finalReceipt)
                 draftReceipt = null
+                draftReceiptBitmap = null
                 if (syncNow && webhookUrl.isNotBlank()) {
                     syncReceipt(finalReceipt)
                 } else {
@@ -837,16 +854,17 @@ fun ReceiptTrackingScreen(
         SheetSyncSetupDialog(
             initialSpreadsheetId = activeSpreadsheetId,
             initialWebhookUrl = webhookUrl,
+            initialDriveFolderId = activeDriveFolderId,
             onDismiss = { showSheetSetupDialog = false },
             onCopyScript = {
                 val cm = context.getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager
                 cm.setPrimaryClip(ClipData.newPlainText("Apps Script", ReceiptScannerAndSheetsService.APPS_SCRIPT_TEMPLATE))
                 toastMessage = "Copied Apps Script! Paste it in Google Sheets -> Extensions -> Apps Script."
             },
-            onSave = { newId, newUrl ->
-                onUpdateSheetConfig(newId.trim(), newUrl.trim())
+            onSave = { newId, newUrl, newDriveFolderId ->
+                onUpdateSheetConfig(newId.trim(), newUrl.trim(), newDriveFolderId.trim())
                 showSheetSetupDialog = false
-                toastMessage = "Saved Google Sheet sync settings!"
+                toastMessage = "Saved Google Sheet & Groceries Drive settings!"
             }
         )
     }
@@ -947,6 +965,39 @@ private fun ReceiptCard(
                             fontWeight = FontWeight.SemiBold,
                             color = if (receipt.syncedToSheet) OnPrimaryFixedDark else SecondaryAmber
                         )
+                    }
+                }
+                if (receipt.driveFileUrl.isNotBlank()) {
+                    val cardContext = LocalContext.current
+                    Surface(
+                        modifier = Modifier
+                            .clip(RoundedCornerShape(6.dp))
+                            .clickable {
+                                runCatching {
+                                    cardContext.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(receipt.driveFileUrl)))
+                                }
+                            },
+                        shape = RoundedCornerShape(6.dp),
+                        color = MaterialTheme.colorScheme.secondaryContainer
+                    ) {
+                        Row(
+                            modifier = Modifier.padding(horizontal = 7.dp, vertical = 3.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(3.dp)
+                        ) {
+                            Icon(
+                                Icons.Default.PhotoLibrary,
+                                contentDescription = null,
+                                modifier = Modifier.size(11.dp),
+                                tint = MaterialTheme.colorScheme.onSecondaryContainer
+                            )
+                            Text(
+                                text = "Drive Photo",
+                                fontSize = 10.sp,
+                                fontWeight = FontWeight.SemiBold,
+                                color = MaterialTheme.colorScheme.onSecondaryContainer
+                            )
+                        }
                     }
                 }
                 if (receipt.location.isNotBlank()) {
@@ -1169,27 +1220,29 @@ private fun ReviewReceiptDialog(
 private fun SheetSyncSetupDialog(
     initialSpreadsheetId: String,
     initialWebhookUrl: String,
+    initialDriveFolderId: String,
     onDismiss: () -> Unit,
     onCopyScript: () -> Unit,
-    onSave: (String, String) -> Unit
+    onSave: (String, String, String) -> Unit
 ) {
     val scope = rememberCoroutineScope()
     var sheetId by remember { mutableStateOf(initialSpreadsheetId) }
     var webhook by remember { mutableStateOf(initialWebhookUrl) }
+    var driveFolder by remember { mutableStateOf(initialDriveFolderId) }
     var isTesting by remember { mutableStateOf(false) }
     var testResultText by remember { mutableStateOf<String?>(null) }
     var testResultSuccess by remember { mutableStateOf(false) }
 
     AlertDialog(
         onDismissRequest = onDismiss,
-        title = { Text("Google Sheets Direct Sync", fontWeight = FontWeight.Bold) },
+        title = { Text("Google Sheets & Drive Sync", fontWeight = FontWeight.Bold) },
         text = {
             Column(
                 modifier = Modifier.verticalScroll(rememberScrollState()),
                 verticalArrangement = Arrangement.spacedBy(10.dp)
             ) {
                 Text(
-                    text = "Pre-linked to your Grocery Spending Tracker spreadsheet. To enable 1-tap automatic row appending to 'Receipts Log' and 'Itemized Purchases':\n1. Tap 'Copy Apps Script' below.\n2. Open your Sheet -> Extensions -> Apps Script, paste & Deploy -> New deployment -> Web app (Execute as: Me, Access: Anyone).\n3. Paste the deployed /exec URL below and tap Test Connection.",
+                    text = "Pre-linked to your Grocery Spending Tracker sheet and Groceries Drive folder. To enable 1-tap row appending & automatic receipt photo saving:\n1. Tap 'Copy Apps Script' below.\n2. Open your Sheet -> Extensions -> Apps Script, paste & Deploy -> Manage deployments -> Edit -> New version (approve Drive access if prompted).\n3. Paste your /exec URL below and tap Test Connection.",
                     fontSize = 12.sp,
                     color = MaterialTheme.colorScheme.onSurfaceVariant
                 )
@@ -1206,6 +1259,13 @@ private fun SheetSyncSetupDialog(
                     value = sheetId,
                     onValueChange = { sheetId = it },
                     label = { Text("Spreadsheet ID") },
+                    singleLine = true,
+                    modifier = Modifier.fillMaxWidth()
+                )
+                OutlinedTextField(
+                    value = driveFolder,
+                    onValueChange = { driveFolder = it },
+                    label = { Text("Groceries Drive Folder ID") },
                     singleLine = true,
                     modifier = Modifier.fillMaxWidth()
                 )
@@ -1261,7 +1321,7 @@ private fun SheetSyncSetupDialog(
             Button(
                 onClick = {
                     val normalized = ReceiptScannerAndSheetsService.normalizeAppsScriptUrl(webhook)
-                    onSave(sheetId.trim(), normalized)
+                    onSave(sheetId.trim(), normalized, driveFolder.trim())
                 }
             ) {
                 Text("Save")
