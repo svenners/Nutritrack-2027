@@ -44,8 +44,16 @@ class MainActivity : ComponentActivity() {
     }
 
     private fun handleShortcutIntent(intent: Intent?) {
+        val data = intent?.data
+        if (intent?.action == Intent.ACTION_VIEW &&
+            data?.scheme.equals("nutritrack", ignoreCase = true) &&
+            data?.host.equals("receipt-scanner", ignoreCase = true)
+        ) {
+            pendingShortcutAction.value = ACTION_SCAN_RECEIPT
+            return
+        }
         when (intent?.action) {
-            ACTION_SCAN_BARCODE, ACTION_ADD_WATER, ACTION_QUICK_LOG -> {
+            ACTION_SCAN_BARCODE, ACTION_ADD_WATER, ACTION_QUICK_LOG, ACTION_SCAN_RECEIPT -> {
                 pendingShortcutAction.value = intent.action
             }
         }
@@ -55,5 +63,6 @@ class MainActivity : ComponentActivity() {
         const val ACTION_SCAN_BARCODE = "com.nutritrack.app.ACTION_SCAN_BARCODE"
         const val ACTION_ADD_WATER = "com.nutritrack.app.ACTION_ADD_WATER"
         const val ACTION_QUICK_LOG = "com.nutritrack.app.ACTION_QUICK_LOG"
+        const val ACTION_SCAN_RECEIPT = "com.nutritrack.app.ACTION_SCAN_RECEIPT"
     }
 }

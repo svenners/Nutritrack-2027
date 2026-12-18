@@ -86,6 +86,12 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.core.content.FileProvider
+import androidx.core.content.pm.ShortcutInfoCompat
+import androidx.core.content.pm.ShortcutManagerCompat
+import androidx.core.graphics.drawable.IconCompat
+import androidx.compose.material.icons.filled.AddToHomeScreen
+import com.nutritrack.app.MainActivity
+import com.nutritrack.app.R
 import com.nutritrack.app.data.GeminiLabelVisionService
 import com.nutritrack.app.data.GroceryReceipt
 import com.nutritrack.app.data.ItemPriceHistory
@@ -107,6 +113,8 @@ fun ReceiptTrackingScreen(
     spreadsheetId: String,
     webhookUrl: String,
     driveFolderId: String = ReceiptScannerAndSheetsService.DEFAULT_DRIVE_FOLDER_ID,
+    autoLaunchReceiptScan: Boolean = false,
+    onAutoLaunchReceiptScanConsumed: () -> Unit = {},
     onAddReceipt: (GroceryReceipt) -> Unit,
     onMarkReceiptSynced: (String, String) -> Unit,
     onDeleteReceipt: (String) -> Unit,
@@ -189,6 +197,35 @@ fun ReceiptTrackingScreen(
             cameraLauncher.launch(uri)
         } catch (e: Exception) {
             toastMessage = "Could not open camera: ${e.localizedMessage ?: "error"}"
+        }
+    }
+
+    LaunchedEffect(autoLaunchReceiptScan) {
+        if (autoLaunchReceiptScan) {
+            onAutoLaunchReceiptScanConsumed()
+            launchCameraCapture()
+        }
+    }
+
+    fun pinReceiptScannerShortcut() {
+        if (!ShortcutManagerCompat.isRequestPinShortcutSupported(context)) {
+            toastMessage = "Long-press the NutriTrack app icon to drag 'Scan Receipt' to your home screen."
+            return
+        }
+        val shortcutIntent = Intent(context, MainActivity::class.java).apply {
+            action = MainActivity.ACTION_SCAN_RECEIPT
+        }
+        val shortcut = ShortcutInfoCompat.Builder(context, "pin_scan_receipt")
+            .setShortLabel("Scan Receipt")
+            .setLongLabel("Scan Grocery Receipt")
+            .setIcon(IconCompat.createWithResource(context, R.mipmap.ic_launcher_round))
+            .setIntent(shortcutIntent)
+            .build()
+        val requested = ShortcutManagerCompat.requestPinShortcut(context, shortcut, null)
+        toastMessage = if (requested) {
+            "Confirm on your home screen to pin the 'Scan Receipt' shortcut."
+        } else {
+            "Long-press the NutriTrack icon to drag 'Scan Receipt' to your home screen."
         }
     }
 
@@ -340,6 +377,13 @@ fun ReceiptTrackingScreen(
                                         color = MaterialTheme.colorScheme.onSurfaceVariant
                                     )
                                 }
+                            }
+                            IconButton(onClick = { pinReceiptScannerShortcut() }) {
+                                Icon(
+                                    imageVector = Icons.Default.AddToHomeScreen,
+                                    contentDescription = "Pin Scan Receipt Shortcut to Home Screen",
+                                    tint = MaterialTheme.colorScheme.primary
+                                )
                             }
                             IconButton(onClick = { showSheetSetupDialog = true }) {
                                 Icon(

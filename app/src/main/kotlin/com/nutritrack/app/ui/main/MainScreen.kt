@@ -139,12 +139,13 @@ fun MainScreen(
     var searchSubView by rememberSaveable { mutableIntStateOf(0) } // 0 = Search & Scan, 1 = Favourites
     var shoppingSubView by rememberSaveable { mutableIntStateOf(0) } // 0 = Shopping List, 1 = Receipts & Spending
     var launchScannerInSearch by rememberSaveable { mutableStateOf(false) }
+    var launchReceiptScanner by rememberSaveable { mutableStateOf(false) }
     var targetMealSlotInSearch by rememberSaveable { mutableStateOf<MealSlot?>(null) }
     var showUserProfileScreen by rememberSaveable { mutableStateOf(false) }
     var showSettingsScreen by rememberSaveable { mutableStateOf(false) }
     var showSmartQuickLogDialog by rememberSaveable { mutableStateOf(false) }
 
-    // Handle Android launcher app shortcuts
+    // Handle Android launcher app shortcuts & deep links
     LaunchedEffect(initialAction) {
         when (initialAction) {
             MainActivity.ACTION_SCAN_BARCODE -> {
@@ -161,6 +162,14 @@ fun MainScreen(
             }
             MainActivity.ACTION_QUICK_LOG -> {
                 showSmartQuickLogDialog = true
+                onActionConsumed()
+            }
+            MainActivity.ACTION_SCAN_RECEIPT -> {
+                showUserProfileScreen = false
+                showSettingsScreen = false
+                shoppingSubView = 1
+                currentTab = NutriTrackTab.SHOPPING
+                launchReceiptScanner = true
                 onActionConsumed()
             }
         }
@@ -908,6 +917,8 @@ fun MainScreen(
                                                         spreadsheetId = syncSettings.receiptSpreadsheetId,
                                                         webhookUrl = syncSettings.receiptSheetsWebhookUrl,
                                                         driveFolderId = syncSettings.receiptDriveFolderId,
+                                                        autoLaunchReceiptScan = launchReceiptScanner,
+                                                        onAutoLaunchReceiptScanConsumed = { launchReceiptScanner = false },
                                                         onAddReceipt = { receipt -> repo.addReceipt(receipt) },
                                                         onMarkReceiptSynced = { id, driveUrl -> repo.markReceiptSynced(id, driveUrl) },
                                                         onDeleteReceipt = { id -> repo.deleteReceipt(id) },

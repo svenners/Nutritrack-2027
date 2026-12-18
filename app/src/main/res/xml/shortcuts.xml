@@ -1,6 +1,17 @@
 <?xml version="1.0" encoding="utf-8"?>
 <shortcuts xmlns:android="http://schemas.android.com/apk/res/android">
     <shortcut
+        android:shortcutId="scan_receipt"
+        android:enabled="true"
+        android:icon="@mipmap/ic_launcher_round"
+        android:shortcutShortLabel="@string/shortcut_receipt_short"
+        android:shortcutLongLabel="@string/shortcut_receipt_long">
+        <intent
+            android:action="com.nutritrack.app.ACTION_SCAN_RECEIPT"
+            android:targetPackage="com.nutritrack.app"
+            android:targetClass="com.nutritrack.app.MainActivity" />
+    </shortcut>
+    <shortcut
         android:shortcutId="scan_barcode"
         android:enabled="true"
         android:icon="@mipmap/ic_launcher_round"

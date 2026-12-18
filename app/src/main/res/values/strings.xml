@@ -6,5 +6,7 @@
     <string name="shortcut_water_long">Quick-Add 250ml Water</string>
     <string name="shortcut_log_short">Quick Log</string>
     <string name="shortcut_log_long">Search &amp; Log Meal</string>
+    <string name="shortcut_receipt_short">Scan Receipt</string>
+    <string name="shortcut_receipt_long">Scan Grocery Receipt</string>
     <string name="widget_description">At-a-glance daily calories, macros, and hydration progress from NutriTrack.</string>
 </resources>
