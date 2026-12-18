@@ -928,7 +928,8 @@ fun MainScreen(
                                                                 it.copy(
                                                                     receiptSpreadsheetId = newSheetId,
                                                                     receiptSheetsWebhookUrl = newWebhook,
-                                                                    receiptDriveFolderId = newDriveFolderId
+                                                                    receiptDriveFolderId = newDriveFolderId,
+                                                                    receiptWebhookVersion = 2
                                                                 )
                                                             }
                                                         }

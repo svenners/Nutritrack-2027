@@ -1242,12 +1242,19 @@ class NutriTrackRepository(private val appContext: Context? = null) {
                 payload.syncSettings.themeMode
             }
             val migratedBackupPath = payload.syncSettings.driveBackupPath.replace("NutriCore", "NutriTrack")
+            val migratedWebhook = if (payload.syncSettings.receiptWebhookVersion < 2) {
+                ReceiptScannerAndSheetsService.DEFAULT_WEBHOOK_URL
+            } else {
+                payload.syncSettings.receiptSheetsWebhookUrl
+            }
 
             _syncSettings.value = payload.syncSettings.copy(
                 driveBackupPath = migratedBackupPath,
                 themeMode = migratedThemeMode,
                 onboardingCompleted = payload.syncSettings.onboardingCompleted || hasExistingHistory,
-                lastSyncTimestamp = "Restored just now"
+                lastSyncTimestamp = "Restored just now",
+                receiptSheetsWebhookUrl = migratedWebhook,
+                receiptWebhookVersion = 2
             )
             PublicFoodDataSource.customApiKey = payload.syncSettings.customUsdaApiKey.ifBlank { null }
             GeminiLabelVisionService.apiKey = payload.syncSettings.customGeminiApiKey.ifBlank { null }

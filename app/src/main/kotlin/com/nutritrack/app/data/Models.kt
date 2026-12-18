@@ -508,8 +508,9 @@ data class SyncSettings(
     val streakFreezesRemaining: Int = 2,
     val overviewCards: OverviewCardsConfig = OverviewCardsConfig(),
     val receiptSpreadsheetId: String = "1EeCXvFh7q-bvi3csbC6hz7K8Srzb45CbEfc4zU7BFxI",
-    val receiptSheetsWebhookUrl: String = "",
-    val receiptDriveFolderId: String = "1iQ0v7wpZUk0BHpo9VE-j-MIvbrsNIvdz"
+    val receiptSheetsWebhookUrl: String = "https://script.google.com/macros/s/AKfycbxHfAkGpLIzfcJ3cUTNWiMXFDK5CDBYzQAp6JvxcpNxzrlEHUKdDVCC5V14KKpnXCP34A/exec",
+    val receiptDriveFolderId: String = "1iQ0v7wpZUk0BHpo9VE-j-MIvbrsNIvdz",
+    val receiptWebhookVersion: Int = 0
 )
 
 @Serializable

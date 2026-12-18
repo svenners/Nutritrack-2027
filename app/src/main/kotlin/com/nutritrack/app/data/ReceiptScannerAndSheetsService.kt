@@ -35,6 +35,7 @@ object ReceiptScannerAndSheetsService {
 
     const val DEFAULT_SPREADSHEET_ID = "1EeCXvFh7q-bvi3csbC6hz7K8Srzb45CbEfc4zU7BFxI"
     const val DEFAULT_DRIVE_FOLDER_ID = "1iQ0v7wpZUk0BHpo9VE-j-MIvbrsNIvdz"
+    const val DEFAULT_WEBHOOK_URL = "https://script.google.com/macros/s/AKfycbxHfAkGpLIzfcJ3cUTNWiMXFDK5CDBYzQAp6JvxcpNxzrlEHUKdDVCC5V14KKpnXCP34A/exec"
 
     val RECEIPT_CATEGORIES = listOf(
         "Meat & Poultry",
@@ -751,10 +752,13 @@ object ReceiptScannerAndSheetsService {
                             )
                         } else {
                             val driveUrl = json?.optString("driveFileUrl", "").orEmpty().trim()
-                            val msg = if (driveUrl.isNotBlank()) {
-                                "Synced ${receipt.items.size} items & saved receipt photo to Groceries folder!"
-                            } else {
-                                "Synced 1 receipt & ${receipt.items.size} items to Grocery Spending Tracker!"
+                            val msg = when {
+                                driveUrl.isNotBlank() ->
+                                    "Synced ${receipt.items.size} items & saved receipt photo to Groceries folder!"
+                                imageBase64.isNullOrBlank() ->
+                                    "Synced ${receipt.items.size} items to Sheet (no local photo attached)."
+                                else ->
+                                    "Synced ${receipt.items.size} items to Sheet (Drive photo URL not returned by Apps Script)."
                             }
                             Result.success(SheetSyncResult(message = msg, driveFileUrl = driveUrl))
                         }
