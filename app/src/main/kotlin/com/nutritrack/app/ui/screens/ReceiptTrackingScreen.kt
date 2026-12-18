@@ -107,6 +107,12 @@ import kotlinx.coroutines.launch
 import java.io.File
 import java.util.Locale
 
+private enum class ReceiptSortOption {
+    DATE_DESC,
+    DATE_ASC,
+    STORE_ASC
+}
+
 @Composable
 fun ReceiptTrackingScreen(
     receipts: List<GroceryReceipt>,
@@ -132,6 +138,8 @@ fun ReceiptTrackingScreen(
     var showSheetSetupDialog by remember { mutableStateOf(false) }
     var selectedSection by remember { mutableStateOf(0) } // 0 = Receipts, 1 = Price History
     var selectedCurrencyFilter by remember { mutableStateOf("ALL") }
+    var selectedStoreFilter by remember { mutableStateOf("ALL") }
+    var receiptSort by remember { mutableStateOf(ReceiptSortOption.DATE_DESC) }
     var priceSearchQuery by remember { mutableStateOf("") }
     var priceSort by remember { mutableStateOf(PriceHistorySort.RECENT) }
     var toastMessage by remember { mutableStateOf<String?>(null) }
@@ -289,9 +297,41 @@ fun ReceiptTrackingScreen(
     val totalEurNet = remember(eurReceipts) { eurReceipts.sumOf { it.netPaid } }
     val totalEurDisc = remember(eurReceipts) { eurReceipts.sumOf { it.discounts } }
 
-    val filteredReceipts = remember(receipts, selectedCurrencyFilter) {
+    val currencyFilteredReceipts = remember(receipts, selectedCurrencyFilter) {
         if (selectedCurrencyFilter == "ALL") receipts
         else receipts.filter { it.currency.equals(selectedCurrencyFilter, true) }
+    }
+
+    val availableStores = remember(currencyFilteredReceipts) {
+        currencyFilteredReceipts
+            .map { it.shortStore.ifBlank { it.store }.trim() }
+            .filter { it.isNotBlank() }
+            .distinct()
+            .sortedBy { it.lowercase(Locale.US) }
+    }
+
+    val activeStoreFilter = if (selectedStoreFilter == "ALL" || selectedStoreFilter in availableStores) {
+        selectedStoreFilter
+    } else {
+        "ALL"
+    }
+
+    val filteredReceipts = remember(currencyFilteredReceipts, activeStoreFilter, receiptSort) {
+        val byStore = if (activeStoreFilter == "ALL") {
+            currencyFilteredReceipts
+        } else {
+            currencyFilteredReceipts.filter {
+                it.shortStore.ifBlank { it.store }.trim().equals(activeStoreFilter, ignoreCase = true)
+            }
+        }
+        when (receiptSort) {
+            ReceiptSortOption.DATE_DESC -> byStore.sortedByDescending { it.dateIso }
+            ReceiptSortOption.DATE_ASC -> byStore.sortedBy { it.dateIso }
+            ReceiptSortOption.STORE_ASC -> byStore.sortedWith(
+                compareBy<GroceryReceipt> { it.shortStore.ifBlank { it.store }.trim().lowercase(Locale.US) }
+                    .thenByDescending { it.dateIso }
+            )
+        }
     }
 
     val allPriceHistories = remember(receipts) {
@@ -609,6 +649,97 @@ fun ReceiptTrackingScreen(
                                                         .fillMaxWidth()
                                                         .height(5.dp)
                                                         .clip(CircleShape)
+                                                )
+                                            }
+                                        }
+                                    }
+                                }
+                            }
+                        }
+                    }
+                }
+
+                // 2b. Sort & Filter by Store Card
+                if (currencyFilteredReceipts.isNotEmpty()) {
+                    item {
+                        Card(
+                            shape = RoundedCornerShape(14.dp),
+                            colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceContainerLowest),
+                            elevation = CardDefaults.cardElevation(defaultElevation = 1.dp)
+                        ) {
+                            Column(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .padding(horizontal = 14.dp, vertical = 10.dp),
+                                verticalArrangement = Arrangement.spacedBy(8.dp)
+                            ) {
+                                Row(
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .horizontalScroll(rememberScrollState()),
+                                    horizontalArrangement = Arrangement.spacedBy(6.dp),
+                                    verticalAlignment = Alignment.CenterVertically
+                                ) {
+                                    Text(
+                                        text = "Sort:",
+                                        fontSize = 11.sp,
+                                        fontWeight = FontWeight.SemiBold,
+                                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                                    )
+                                    listOf(
+                                        ReceiptSortOption.DATE_DESC to "Date (Newest)",
+                                        ReceiptSortOption.DATE_ASC to "Date (Oldest)",
+                                        ReceiptSortOption.STORE_ASC to "Store (A–Z)"
+                                    ).forEach { (option, label) ->
+                                        val selected = receiptSort == option
+                                        Surface(
+                                            modifier = Modifier
+                                                .clip(CircleShape)
+                                                .clickable { receiptSort = option },
+                                            shape = CircleShape,
+                                            color = if (selected) PrimaryFixedMint else MaterialTheme.colorScheme.surfaceContainerLow
+                                        ) {
+                                            Text(
+                                                text = label,
+                                                modifier = Modifier.padding(horizontal = 10.dp, vertical = 5.dp),
+                                                fontSize = 11.sp,
+                                                fontWeight = if (selected) FontWeight.Bold else FontWeight.Medium,
+                                                color = if (selected) OnPrimaryFixedDark else MaterialTheme.colorScheme.onSurfaceVariant
+                                            )
+                                        }
+                                    }
+                                }
+
+                                if (availableStores.isNotEmpty()) {
+                                    Row(
+                                        modifier = Modifier
+                                            .fillMaxWidth()
+                                            .horizontalScroll(rememberScrollState()),
+                                        horizontalArrangement = Arrangement.spacedBy(6.dp),
+                                        verticalAlignment = Alignment.CenterVertically
+                                    ) {
+                                        Text(
+                                            text = "Store:",
+                                            fontSize = 11.sp,
+                                            fontWeight = FontWeight.SemiBold,
+                                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                                        )
+                                        (listOf("ALL") + availableStores).forEach { storeOption ->
+                                            val selected = activeStoreFilter == storeOption
+                                            Surface(
+                                                modifier = Modifier
+                                                    .clip(CircleShape)
+                                                    .clickable { selectedStoreFilter = storeOption },
+                                                shape = CircleShape,
+                                                color = if (selected) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.surfaceContainer
+                                            ) {
+                                                Text(
+                                                    text = if (storeOption == "ALL") "All Stores" else storeOption,
+                                                    modifier = Modifier.padding(horizontal = 10.dp, vertical = 4.dp),
+                                                    fontSize = 11.sp,
+                                                    fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Medium,
+                                                    color = if (selected) MaterialTheme.colorScheme.onPrimary else MaterialTheme.colorScheme.onSurfaceVariant,
+                                                    maxLines = 1
                                                 )
                                             }
                                         }
