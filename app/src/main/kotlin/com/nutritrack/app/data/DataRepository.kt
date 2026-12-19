@@ -150,7 +150,7 @@ class NutriTrackRepository(private val appContext: Context? = null) {
     fun addReceipt(receipt: GroceryReceipt) {
         _receipts.update { list ->
             (listOf(receipt) + list.filterNot { it.id == receipt.id })
-                .sortedByDescending { it.dateIso }
+                .sortedByDescending { ReceiptScannerAndSheetsService.parseReceiptDateEpochDay(it.dateIso) ?: Long.MIN_VALUE }
         }
         persistToLocalDisk()
     }
@@ -197,7 +197,7 @@ class NutriTrackRepository(private val appContext: Context? = null) {
             }
             addedCount = toAdd.size
             if (toAdd.isEmpty()) existing
-            else (existing + toAdd).sortedByDescending { it.dateIso }
+            else (existing + toAdd).sortedByDescending { ReceiptScannerAndSheetsService.parseReceiptDateEpochDay(it.dateIso) ?: Long.MIN_VALUE }
         }
         if (addedCount > 0) {
             persistToLocalDisk()
@@ -1272,6 +1272,13 @@ class NutriTrackRepository(private val appContext: Context? = null) {
             }
             if (payload.receipts.isNotEmpty()) {
                 _receipts.value = payload.receipts
+                    .filterNot { rcpt ->
+                        rcpt.id.startsWith("sheet_rcpt_") &&
+                            ReceiptScannerAndSheetsService.parseReceiptDateEpochDay(rcpt.dateIso) == null
+                    }
+                    .sortedByDescending {
+                        ReceiptScannerAndSheetsService.parseReceiptDateEpochDay(it.dateIso) ?: Long.MIN_VALUE
+                    }
             }
             persistToLocalDisk()
             true

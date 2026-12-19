@@ -55,6 +55,8 @@ import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.CircularProgressIndicator
+import androidx.compose.material3.DropdownMenu
+import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
@@ -325,11 +327,21 @@ fun ReceiptTrackingScreen(
             }
         }
         when (receiptSort) {
-            ReceiptSortOption.DATE_DESC -> byStore.sortedByDescending { it.dateIso }
-            ReceiptSortOption.DATE_ASC -> byStore.sortedBy { it.dateIso }
+            ReceiptSortOption.DATE_DESC -> byStore.sortedWith(
+                compareByDescending<GroceryReceipt> {
+                    ReceiptScannerAndSheetsService.parseReceiptDateEpochDay(it.dateIso) ?: Long.MIN_VALUE
+                }.thenByDescending { it.id }
+            )
+            ReceiptSortOption.DATE_ASC -> byStore.sortedWith(
+                compareBy<GroceryReceipt> {
+                    ReceiptScannerAndSheetsService.parseReceiptDateEpochDay(it.dateIso) ?: Long.MAX_VALUE
+                }.thenBy { it.id }
+            )
             ReceiptSortOption.STORE_ASC -> byStore.sortedWith(
                 compareBy<GroceryReceipt> { it.shortStore.ifBlank { it.store }.trim().lowercase(Locale.US) }
-                    .thenByDescending { it.dateIso }
+                    .thenByDescending {
+                        ReceiptScannerAndSheetsService.parseReceiptDateEpochDay(it.dateIso) ?: Long.MIN_VALUE
+                    }
             )
         }
     }
@@ -711,11 +723,10 @@ fun ReceiptTrackingScreen(
                                 }
 
                                 if (availableStores.isNotEmpty()) {
+                                    var storeDropdownExpanded by remember { mutableStateOf(false) }
                                     Row(
-                                        modifier = Modifier
-                                            .fillMaxWidth()
-                                            .horizontalScroll(rememberScrollState()),
-                                        horizontalArrangement = Arrangement.spacedBy(6.dp),
+                                        modifier = Modifier.fillMaxWidth(),
+                                        horizontalArrangement = Arrangement.spacedBy(8.dp),
                                         verticalAlignment = Alignment.CenterVertically
                                     ) {
                                         Text(
@@ -724,23 +735,70 @@ fun ReceiptTrackingScreen(
                                             fontWeight = FontWeight.SemiBold,
                                             color = MaterialTheme.colorScheme.onSurfaceVariant
                                         )
-                                        (listOf("ALL") + availableStores).forEach { storeOption ->
-                                            val selected = activeStoreFilter == storeOption
+                                        Box(modifier = Modifier.weight(1f)) {
                                             Surface(
                                                 modifier = Modifier
-                                                    .clip(CircleShape)
-                                                    .clickable { selectedStoreFilter = storeOption },
-                                                shape = CircleShape,
-                                                color = if (selected) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.surfaceContainer
+                                                    .fillMaxWidth()
+                                                    .clip(RoundedCornerShape(10.dp))
+                                                    .clickable { storeDropdownExpanded = true },
+                                                shape = RoundedCornerShape(10.dp),
+                                                color = MaterialTheme.colorScheme.surfaceContainerLow
                                             ) {
-                                                Text(
-                                                    text = if (storeOption == "ALL") "All Stores" else storeOption,
-                                                    modifier = Modifier.padding(horizontal = 10.dp, vertical = 4.dp),
-                                                    fontSize = 11.sp,
-                                                    fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Medium,
-                                                    color = if (selected) MaterialTheme.colorScheme.onPrimary else MaterialTheme.colorScheme.onSurfaceVariant,
-                                                    maxLines = 1
-                                                )
+                                                Row(
+                                                    modifier = Modifier
+                                                        .fillMaxWidth()
+                                                        .padding(horizontal = 12.dp, vertical = 8.dp),
+                                                    horizontalArrangement = Arrangement.SpaceBetween,
+                                                    verticalAlignment = Alignment.CenterVertically
+                                                ) {
+                                                    Text(
+                                                        text = if (activeStoreFilter == "ALL") "All Stores (${availableStores.size})" else activeStoreFilter,
+                                                        fontSize = 12.sp,
+                                                        fontWeight = FontWeight.SemiBold,
+                                                        color = if (activeStoreFilter == "ALL") MaterialTheme.colorScheme.onSurface else MaterialTheme.colorScheme.primary,
+                                                        maxLines = 1,
+                                                        overflow = TextOverflow.Ellipsis,
+                                                        modifier = Modifier.weight(1f)
+                                                    )
+                                                    Icon(
+                                                        imageVector = if (storeDropdownExpanded) Icons.Default.ExpandLess else Icons.Default.ExpandMore,
+                                                        contentDescription = "Select store",
+                                                        tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                                                        modifier = Modifier.size(18.dp)
+                                                    )
+                                                }
+                                            }
+                                            DropdownMenu(
+                                                expanded = storeDropdownExpanded,
+                                                onDismissRequest = { storeDropdownExpanded = false }
+                                            ) {
+                                                (listOf("ALL") + availableStores).forEach { storeOption ->
+                                                    val selected = activeStoreFilter == storeOption
+                                                    DropdownMenuItem(
+                                                        text = {
+                                                            Text(
+                                                                text = if (storeOption == "ALL") "All Stores" else storeOption,
+                                                                fontSize = 13.sp,
+                                                                fontWeight = if (selected) FontWeight.Bold else FontWeight.Normal,
+                                                                color = if (selected) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurface
+                                                            )
+                                                        },
+                                                        trailingIcon = if (selected) {
+                                                            {
+                                                                Icon(
+                                                                    imageVector = Icons.Default.CheckCircle,
+                                                                    contentDescription = null,
+                                                                    tint = MaterialTheme.colorScheme.primary,
+                                                                    modifier = Modifier.size(16.dp)
+                                                                )
+                                                            }
+                                                        } else null,
+                                                        onClick = {
+                                                            selectedStoreFilter = storeOption
+                                                            storeDropdownExpanded = false
+                                                        }
+                                                    )
+                                                }
                                             }
                                         }
                                     }

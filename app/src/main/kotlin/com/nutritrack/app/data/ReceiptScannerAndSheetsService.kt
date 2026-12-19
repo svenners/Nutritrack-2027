@@ -538,11 +538,13 @@ object ReceiptScannerAndSheetsService {
             val grouped = linkedMapOf<Triple<String, String, String>, MutableList<ReceiptLineItem>>()
             for (i in 0 until arr.length()) {
                 val obj = arr.optJSONObject(i) ?: continue
-                val dateIso = obj.optString("dateIso", "").trim().take(10)
+                val rawDate = obj.optString("dateIso", "").trim()
+                val parsedDate = parseReceiptDate(rawDate) ?: continue
+                val dateIso = parsedDate.toString()
                 val store = obj.optString("store", "").trim().ifBlank { "Grocery Store" }
                 val rawDesc = obj.optString("receiptDescription", "").trim()
                 val itemName = obj.optString("itemName", "").trim().ifBlank { rawDesc }
-                if (dateIso.isBlank() || itemName.isBlank()) continue
+                if (itemName.isBlank()) continue
                 val category = obj.optString("category", "Pantry & Condiments").trim().ifBlank { "Pantry & Condiments" }
                 val qty = round3(obj.optDouble("quantity", 1.0).coerceAtLeast(0.001))
                 val unit = obj.optString("unit", "un").trim().ifBlank { "un" }
@@ -849,6 +851,27 @@ object ReceiptScannerAndSheetsService {
             }
         }
     }
+
+    fun parseReceiptDate(raw: String): LocalDate? {
+        val trimmed = raw.trim()
+        if (trimmed.isBlank()) return null
+        val head = trimmed.take(10)
+        // Standard ISO YYYY-MM-DD
+        runCatching { return LocalDate.parse(head) }
+        // Flexible YYYY-M-D or YYYY/M/D
+        Regex("^(\\d{4})[-/](\\d{1,2})[-/](\\d{1,2})").find(trimmed)?.let { m ->
+            val (y, mo, d) = m.destructured
+            return runCatching { LocalDate.of(y.toInt(), mo.toInt(), d.toInt()) }.getOrNull()
+        }
+        // European/Brazilian DD/MM/YYYY or DD-MM-YYYY
+        Regex("^(\\d{1,2})[-/](\\d{1,2})[-/](\\d{4})").find(trimmed)?.let { m ->
+            val (d, mo, y) = m.destructured
+            return runCatching { LocalDate.of(y.toInt(), mo.toInt(), d.toInt()) }.getOrNull()
+        }
+        return null
+    }
+
+    fun parseReceiptDateEpochDay(raw: String): Long? = parseReceiptDate(raw)?.toEpochDay()
 
     fun formatCurrency(amount: Double, currency: String): String {
         val symbol = when (currency.uppercase(Locale.US)) {

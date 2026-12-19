@@ -137,7 +137,7 @@ fun MainScreen(
     var currentTab by rememberSaveable { mutableStateOf(NutriTrackTab.DIARY) }
     var diarySubView by rememberSaveable { mutableIntStateOf(0) } // 0 = Overview, 1 = Meals Timeline
     var searchSubView by rememberSaveable { mutableIntStateOf(0) } // 0 = Search & Scan, 1 = Favourites
-    var shoppingSubView by rememberSaveable { mutableIntStateOf(0) } // 0 = Shopping List, 1 = Receipts & Spending
+    var shoppingSubView by rememberSaveable { mutableIntStateOf(1) } // 0 = Shopping List, 1 = Receipts & Spending
     var launchScannerInSearch by rememberSaveable { mutableStateOf(false) }
     var launchReceiptScanner by rememberSaveable { mutableStateOf(false) }
     var targetMealSlotInSearch by rememberSaveable { mutableStateOf<MealSlot?>(null) }
